@@ -656,3 +656,132 @@ test('remote targets returns typed folder hierarchy', async () => {
   assert.deepEqual(parsedTargets.targets.map(({ targetId }) => targetId), ['0', '1']);
   assert.throws(() => parseRemoteLibraryTargets('<html></html>'), /AMBIGUOUS_REMOTE_TARGETS/);
 });
+
+test('chapter access denial strips contentdp header while preserving illustrated chapters with denial text', () => {
+  const chapterUrl = 'https://www.wenku8.net/modules/article/reader.php?aid=1234&cid=5001';
+  const gated = '<html><body><div id="content"><ul id="contentdp"><li>轻小说文库(www.wenku8.com)</li></ul>权限不足</div></body></html>';
+  assert.equal(classifyPage(gated, chapterUrl, 'chapter', '1234', '5001'), 'access-denied');
+  const illustrated = '<html><body><div id="content"><ul id="contentdp"><li>轻小说文库</li></ul><p>禁止访问</p><img src="https://img.wenku8.com/image/1/1234/5001.jpg"></div></body></html>';
+  assert.equal(classifyPage(illustrated, chapterUrl, 'chapter', '1234', '5001'), 'ok');
+});
+
+test('legacy HTTP and dot-segment chapter links normalize to canonical reader identity', () => {
+  const directory = `<html><body><table class="css">
+    <tr><td class="vcss" colspan="4">第一卷</td></tr>
+    <tr>
+      <td class="ccss"><a href="http://www.wenku8.net/novel/1/1234/../1234/2001.htm">旧版绝对章</a></td>
+      <td class="ccss"><a href="../../novel/1/1234/2002.htm">相对上溯章</a></td>
+    </tr>
+  </table></body></html>`;
+  const parsed = parseDirectory(directory, '1234');
+  assert.deepEqual(parsed.chapters.map((c) => [c.chapterId, c.url]), [
+    ['2001', 'https://www.wenku8.net/novel/1/1234/2001.htm'],
+    ['2002', 'https://www.wenku8.net/novel/1/1234/2002.htm'],
+  ]);
+  assert.equal(
+    classifyPage(directory, 'https://www.wenku8.net/novel/1/1234/index.htm', 'directory', '1234'),
+    'ok',
+  );
+});
+
+test('HTML4 top/left login chrome does not block public pages while protected shelf and rate/session notices remain strict', async () => {
+  const detail = await fixture('detail');
+  const withLegacyChrome = detail.replace(
+    '<body>',
+    '<body><div id="top"><form id="loginform" action="/login.php"><input type="password" name="password"></form></div><div id="left"><form name="login" action="login.php"><input type="password"></form></div>',
+  );
+  assert.equal(classifyPage(withLegacyChrome, 'https://www.wenku8.net/book/1234.htm', 'detail', '1234'), 'ok');
+  const shelfWithLogin = '<html><body><div id="top"><form id="loginform" action="/login.php"><input type="password"></form></div><div id="bookcase"><a href="/book/1234.htm">书籍</a></div></body></html>';
+  assert.equal(classifyPage(shelfWithLogin, 'https://www.wenku8.net/modules/article/bookcase.php', 'remote-library'), 'session-required');
+  const rateLimited = '<html><head><title>提示信息</title></head><body><div class="blockcontent">操作太频繁，请稍后再试</div></body></html>';
+  assert.equal(classifyPage(rateLimited, 'https://www.wenku8.net/book/1234.htm', 'detail', '1234'), 'rate-limited');
+  const expired = '<html><head><title>会话已过期</title></head><body><div class="blockcontent">会话已过期</div></body></html>';
+  assert.equal(classifyPage(expired, 'https://www.wenku8.net/modules/article/bookcase.php', 'remote-library'), 'session-expired');
+});
+
+test('remote shelf rejects contradictory cursor/complete flags, non-shelf layout tables, and malformed group selects', () => {
+  const shelfUrl = 'https://www.wenku8.net/modules/article/bookcase.php';
+  assert.equal(classifyPage('<html><body><div id="bookcase">书架为空</div></body></html>', shelfUrl, 'remote-library'), 'ok');
+  assert.equal(classifyPage('<html><body><table data-next-cursor="page-2"><tr><td>导航栏</td></tr></table></body></html>', shelfUrl, 'remote-library'), 'malformed');
+  const conflicting = '<html><body><table data-next-cursor="page-2" data-complete="true"><tr><td><a href="/book/1234.htm">测试书</a></td></tr></table></body></html>';
+  assert.equal(classifyPage(conflicting, shelfUrl, 'remote-library'), 'malformed');
+  assert.throws(() => parseRemoteLibrary(conflicting), /MALFORMED_SOURCE_RESPONSE/);
+  const brokenGroupRow = '<html><body><table><tr><td>无效行</td><td><select name="classlist"><option value="0" selected>默认</option></select></td></tr></table></body></html>';
+  assert.throws(() => parseRemoteLibrary(brokenGroupRow), /MALFORMED_SOURCE_RESPONSE/);
+  const emptySelectedGroup = '<html><body><table><tr><td><a href="/book/1234.htm">测试书</a></td><td><select name="classlist"><option value="" selected>空</option></select></td></tr></table></body></html>';
+  assert.throws(() => parseRemoteLibrary(emptySelectedGroup), /MALFORMED_SOURCE_RESPONSE/);
+});
+
+test('Wenku real bookcase.php readbookcase aid+bid rows, chapter links, caption classlist, and empty counts parse cleanly', () => {
+  const shelfUrl = 'https://www.wenku8.net/modules/article/bookcase.php?action=list';
+  const liveLikeShelf = `<html><head><title>我的书架 - 轻小说文库</title></head><body>
+    <form name="checkform" method="post" action="https://www.wenku8.net/modules/article/bookcase.php">
+      <table class="grid">
+        <caption>您的书架可收藏 600 本，已收藏 2 本，本组有 2 本。 选择分组
+          <select size=1 name=classlist><option value=0 selected>默认书架</option><option value=1>第1组书架</option></select>
+        </caption>
+        <tr><th>选</th><th>名称</th><th>作者</th><th>最新章节</th><th>书签</th><th>更新</th><th>操作</th></tr>
+        <tr>
+          <td><input type="checkbox" name="checkid[]" value="90001"></td>
+          <td><font color="red">新</font><a href="https://www.wenku8.net/modules/article/readbookcase.php?aid=1973&amp;bid=90001">欢迎来到实力至上主义的教室</a></td>
+          <td>衣笠彰梧</td>
+          <td><a href="https://www.wenku8.net/modules/article/readbookcase.php?aid=1973&amp;bid=90001&amp;cid=175001">实教特典</a></td>
+          <td></td>
+          <td>26-11-22</td>
+          <td><a href="bookcase.php?delid=90001&amp;classid=0">移除</a></td>
+        </tr>
+        <tr>
+          <td><input type="checkbox" name="checkid[]" value="90002"></td>
+          <td><a href="readbookcase.php?bid=90002&amp;aid=2845&amp;indexflag=1">葬送的芙莉莲</a></td>
+          <td>时海结以</td>
+          <td><a href="readbookcase.php?bid=90002&amp;aid=2845&amp;cid=175002">插图</a></td>
+          <td></td>
+          <td>26-11-11</td>
+          <td><a href="bookcase.php?delid=90002&amp;classid=0">移除</a></td>
+        </tr>
+      </table>
+    </form>
+  </body></html>`;
+  assert.equal(classifyPage(liveLikeShelf, shelfUrl, 'remote-library'), 'ok');
+  const parsed = parseRemoteLibrary(liveLikeShelf);
+  assert.equal(parsed.complete, true);
+  assert.equal(parsed.nextCursor, null);
+  assert.deepEqual(
+    parsed.items.map(({ remoteBookId, title, author, remoteTargetId, canonicalUrl }) => [remoteBookId, title, author, remoteTargetId, canonicalUrl]),
+    [
+      ['1973', '欢迎来到实力至上主义的教室', '衣笠彰梧', '0', 'https://www.wenku8.net/book/1973.htm'],
+      ['2845', '葬送的芙莉莲', '时海结以', '0', 'https://www.wenku8.net/book/2845.htm'],
+    ],
+  );
+  const targets = parseRemoteLibraryTargets(liveLikeShelf);
+  assert.deepEqual(targets.targets.map(({ targetId, displayName }) => [targetId, displayName]), [['0', '默认书架'], ['1', '第1组书架']]);
+  const realEmpty = `<html><body><table><caption>您的书架可收藏 600 本，已收藏 0 本，本组有 0 本。 选择分组 <select name="classlist"><option value="0" selected>默认书架</option></select></caption><tr><th>名称</th></tr></table></body></html>`;
+  assert.equal(classifyPage(realEmpty, shelfUrl, 'remote-library'), 'ok');
+  assert.deepEqual(parseRemoteLibrary(realEmpty), { items: [], nextCursor: null, complete: true });
+  const brokenId = liveLikeShelf.replace('aid=1973&amp;bid=90001', 'aid=bad&amp;bid=90001');
+  assert.throws(() => parseRemoteLibrary(brokenId), /MALFORMED_SOURCE_RESPONSE/);
+});
+
+test('Wenku classifyPage accepts Cloudflare __cf_chl_* query params on chapter/directory finalUrl while rejecting unknown params and outbound requests', async () => {
+  const chapterHtml = await fixture('chapter');
+  assert.equal(
+    classifyPage(chapterHtml, 'https://www.wenku8.net/modules/article/reader.php?aid=1234&cid=10001&__cf_chl_tk=abc.123-0&__cf_chl_rt_tk=xyz', 'chapter', '1234', '10001'),
+    'ok',
+  );
+  assert.equal(
+    classifyPage(chapterHtml, 'https://www.wenku8.net/novel/1/1234/10001.htm?__cf_chl_f_tk=tok', 'chapter', '1234', '10001'),
+    'ok',
+  );
+  assert.equal(
+    classifyPage(chapterHtml, 'https://www.wenku8.net/modules/article/reader.php?aid=1234&cid=10001&unexpected=1', 'chapter', '1234', '10001'),
+    'malformed',
+  );
+  assert.equal(
+    classifyPage(chapterHtml, 'https://www.wenku8.net/novel/1/1234/10001.htm?unexpected=1', 'chapter', '1234', '10001'),
+    'malformed',
+  );
+  assert.throws(
+    () => buildChapterRequest('https://www.wenku8.net/modules/article/reader.php?aid=1234&cid=10001&__cf_chl_tk=abc', '1234', '10001'),
+    /CHAPTER_IDENTITY_MISMATCH/,
+  );
+});

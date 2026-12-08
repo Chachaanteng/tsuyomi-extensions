@@ -139,17 +139,29 @@ const sourceUpdateDate = (html: string): string | null => {
 };
 
 const attribute = (attributes: string, name: string): string | null => {
-  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attributes);
+  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attributes);
   return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? '') : null;
 };
 
 const absoluteUrl = (value: string, base = `${ORIGIN}/`): string => {
-  const trimmed = value.trim();
-  if (/^https:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith('//')) return `https:${trimmed}`;
-  if (trimmed.startsWith('/')) return `${ORIGIN}${trimmed}`;
-  const directory = base.slice(0, base.lastIndexOf('/') + 1);
-  return `${directory}${trimmed}`;
+  const reference = /^(?:([a-z][a-z0-9+.-]*):)?(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(value.trim());
+  const parent = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(?:#.*)?$/i.exec(base);
+  if (!reference || !parent) return '';
+  const scheme = (reference[1] ?? parent[1]!).toLowerCase();
+  if (scheme !== 'http' && scheme !== 'https') return '';
+  const authority = reference[2] ?? (reference[1] ? null : parent[2]);
+  if (!authority) return '';
+  const ownPath = reference[3] ?? '';
+  const inherited = !reference[1] && reference[2] === undefined && ownPath === '';
+  const path = inherited ? parent[3] || '/' : ownPath.startsWith('/') ? ownPath
+    : reference[2] !== undefined ? `/${ownPath}` : `${parent[3]!.slice(0, parent[3]!.lastIndexOf('/') + 1)}${ownPath}`;
+  const segments: string[] = [];
+  for (const segment of path.split('/')) {
+    if (segment === '..') { if (segments.length > 1) segments.pop(); }
+    else if (segment !== '.') segments.push(segment);
+  }
+  if (/(?:^|\/)\.{1,2}$/.test(path)) segments.push('');
+  return `${scheme}://${authority.toLowerCase()}${segments.join('/') || '/'}${reference[4] ?? (inherited ? parent[4] ?? '' : '')}${reference[5] ?? ''}`;
 };
 const MEDIA_ORIGIN = 'https://img.wenku8.com';
 const LEGACY_MEDIA_PATH = /^(?:https?:\/\/pic\.wenku8\.com)?(?:\/files\/article)?(\/image\/.+)$/i;
@@ -217,10 +229,70 @@ const findBalancedContainerById = (html: string, id: string): string | null => {
   return null;
 };
 
+const parseBookcaseQuery = (
+  script: 'articleinfo' | 'readbookcase',
+  query: string,
+): { kind: 'book'; id: string } | { kind: 'chapter' } | { kind: 'invalid' } => {
+  const fields = query.split('&').filter((part) => part.length > 0);
+  if (script === 'articleinfo') {
+    const idFields = fields.filter((field) => /^(?:id|aid|bid)=/i.test(field));
+    const id = idFields.length === 1 ? /^(?:id|aid|bid)=(\d{1,12})$/i.exec(idFields[0] ?? '')?.[1] : undefined;
+    return id ? { kind: 'book', id } : { kind: 'invalid' };
+  }
+  let aid: string | null = null;
+  let bid: string | null = null;
+  let id: string | null = null;
+  let cid: string | null = null;
+  for (const field of fields) {
+    const pair = /^([^=]+)=(.*)$/.exec(field);
+    if (!pair) continue;
+    const key = pair[1]!.toLowerCase();
+    const value = pair[2]!;
+    if (key === 'aid') {
+      if (aid !== null || !/^\d{1,12}$/.test(value)) return { kind: 'invalid' };
+      aid = value;
+    } else if (key === 'bid') {
+      if (bid !== null || !/^\d{1,12}$/.test(value)) return { kind: 'invalid' };
+      bid = value;
+    } else if (key === 'id') {
+      if (id !== null || !/^\d{1,12}$/.test(value)) return { kind: 'invalid' };
+      id = value;
+    } else if (key === 'cid') {
+      if (cid !== null || !/^\d{1,16}$/.test(value)) return { kind: 'invalid' };
+      cid = value;
+    }
+  }
+  const bookId = aid !== null
+    ? (id === null ? aid : null)
+    : (id !== null && bid !== null ? null : (id ?? bid));
+  if (bookId === null) return { kind: 'invalid' };
+  if (cid !== null) return { kind: 'chapter' };
+  return { kind: 'book', id: bookId };
+};
+
+const wenku8ArticleRoute = (href: string): string | null => {
+  const decoded = decodeEntities(href).trim();
+  // Admit legacy HTTP metadata links by identity only; emitted URLs still use HTTPS.
+  const address = /^http:\/\//i.test(decoded) ? decoded : absoluteUrl(decoded, `${ORIGIN}/modules/article/`);
+  const path = /^https?:\/\/www\.wenku8\.net(\/[^#]*)$/i.exec(address.split('#', 1)[0] ?? '')?.[1];
+  return !path || /[\\\s]/.test(path) ? null : path;
+};
+
+const isBookcaseChapterUrl = (href: string): boolean => {
+  const path = wenku8ArticleRoute(href);
+  const query = path ? /^\/modules\/article\/readbookcase\.php\?(.+)$/i.exec(path)?.[1] : undefined;
+  return query !== undefined && parseBookcaseQuery('readbookcase', query).kind === 'chapter';
+};
+
 const bookIdentityFromUrl = (href: string): { remoteBookId: string; canonicalUrl: string } | null => {
-  const id = /(?:\/book\/(\d+)\.htm|readbookcase\.php\?[^#]*\baid=(\d+)|articleinfo\.php\?[^#]*(?:\baid|\bid|\bbid)=(\d+))/i
-    .exec(decodeEntities(href))?.slice(1).find(Boolean);
-  return id ? { remoteBookId: id, canonicalUrl: `${ORIGIN}/book/${id}.htm` } : null;
+  const path = wenku8ArticleRoute(href);
+  if (!path) return null;
+  const staticId = /^\/book\/(\d{1,12})\.htm(?:\?.*)?$/i.exec(path)?.[1];
+  if (staticId) return { remoteBookId: staticId, canonicalUrl: `${ORIGIN}/book/${staticId}.htm` };
+  const dynamic = /^\/modules\/article\/(articleinfo|readbookcase)\.php\?(.+)$/i.exec(path);
+  if (!dynamic) return null;
+  const parsed = parseBookcaseQuery(dynamic[1]!.toLowerCase() as 'articleinfo' | 'readbookcase', dynamic[2]!);
+  return parsed.kind === 'book' ? { remoteBookId: parsed.id, canonicalUrl: `${ORIGIN}/book/${parsed.id}.htm` } : null;
 };
 
 const firstText = (html: string, patterns: RegExp[]): string | null => {
@@ -257,11 +329,49 @@ const admittedIllustration = (attributes: string, base: string): { url: string; 
     height: parseDimension('height'),
   };
 };
+const chapterContent = (html: string): string | null =>
+  findBalancedContainer(html, ['content', 'contentmain', 'chapter-content'])
+    ?.replace(/<ul\b[^>]*(?:id|class)=["'][^"']*contentdp[^"']*["'][^>]*>[\s\S]*?<\/ul>/gi, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ') ?? null;
+
+const hasChapterIllustration = (content: string): boolean => {
+  for (const [, attrs = ''] of content.matchAll(/<img\b([^>]*)>/gi)) {
+    if (admittedIllustration(attrs, `${ORIGIN}/`) !== null) return true;
+  }
+  return false;
+};
+
+type PageBlock = 'session-required' | 'verification-required' | 'access-denied' | 'session-expired' | 'rate-limited';
+
+const gateNotice = (text: string): PageBlock | null => {
+  const label = text.trim().replace(/[。.!！:：…]+$/u, '');
+  if (/^(?:just a moment|cf-chl-[\w-]+|安全验证|人机验证|请输入验证码|请(?:先|手动)?完成人机验证(?:后继续)?)$/iu.test(label)) return 'verification-required';
+  if (/^(?:(?:403\s*[-:]?\s*)?(?:access denied|permission denied|forbidden)|访问被拒绝|拒绝访问|禁止访问|权限不足|(?:您)?(?:无权|没有权限)访问(?:此页面|此内容)?)$/iu.test(label)) return 'access-denied';
+  if (/^(?:用户登录|会员登录|登录后继续|请(?:您)?先登录(?:后?(?:继续|再试|再搜索))?)$/u.test(label)) return 'session-required';
+  if (/^(?:会话(?:已)?过期|session expired)$/iu.test(label)) return 'session-expired';
+  if (/^(?:搜索间隔过短|操作太频繁|(?:429\s*[-:]?\s*)?too many requests)(?:[，,。]\s*请稍后再试)?$/iu.test(label)) return 'rate-limited';
+  return null;
+};
+
+const chapterContainsOnlyDenial = (chapter: string, text: string): boolean => {
+  if (gateNotice(text) === 'access-denied') return true;
+  const heading = /^\s*<(h1|div)\b([^>]*)>/i.exec(chapter);
+  if (heading === null) return false;
+  const tag = heading[1]!.toLowerCase();
+  if (tag !== 'h1' && attribute(heading[2] ?? '', 'id') !== 'title') return false;
+  const headingBody = balancedElementBody(chapter, heading[0].length, tag);
+  if (headingBody === null) return false;
+  const end = chapter.indexOf('>', heading[0].length + headingBody.length) + 1;
+  return gateNotice(stripTags(chapter.slice(end))) === 'access-denied';
+};
+const primaryPageTitle = (title: string): string => title.split(/\s+(?:-|–|\|)\s+/u, 1)[0]?.trim() ?? '';
+
 const documentTitle = (html: string): string | null => {
   const raw = firstText(html, [/<title\b[^>]*>([\s\S]*?)<\/title>/i]);
   if (!raw) return null;
-  const title = raw.split(/\s+(?:-|–|\|)\s+/u, 1)[0]?.trim() ?? '';
-  if (!title || /^(?:轻小说文库|文库8|wenku8)$/i.test(title) || /(?:登录|验证码|安全验证|人机验证|captcha)/i.test(title)) return null;
+  const title = primaryPageTitle(raw);
+  if (!title || /^(?:轻小说文库|文库8|wenku8)$/i.test(title) || gateNotice(title)) return null;
   return title;
 };
 
@@ -278,38 +388,153 @@ const hasConcreteBookAnchor = (html: string): boolean => {
   return false;
 };
 
-const readerIdentityFromUrl = (value: string | undefined): { remoteBookId: string; chapterId: string | null } | null => {
+const isCloudflareChallengeParam = (part: string): boolean => /^__cf_chl_[a-z0-9_]+(?:=.*)?$/i.test(part);
+
+const readerIdentityFromUrl = (
+  value: string | undefined,
+  allowChallengeParams = false,
+): { remoteBookId: string; chapterId: string | null; canonicalUrl: string } | null => {
   if (!value) return null;
-  const decoded = decodeEntities(value);
-  const queryAid = /[?&]aid=(\d{1,12})(?:[&#]|$)/i.exec(decoded)?.[1];
-  const queryCid = /[?&]cid=(\d{1,16})(?:[&#]|$)/i.exec(decoded)?.[1] ?? null;
-  if (queryAid) return { remoteBookId: queryAid, chapterId: queryCid };
-  const staticMatch = /\/novel\/(?:\d+\/)?(\d{1,12})\/(?:index\.htm|(\d{1,16})\.htm)(?:$|[?#])/i.exec(decoded);
-  return staticMatch ? { remoteBookId: staticMatch[1] ?? '', chapterId: staticMatch[2] ?? null } : null;
+  const normalized = absoluteUrl(decodeEntities(value)).replace(/^http:\/\/www\.wenku8\.net\//i, `${ORIGIN}/`);
+  if (/[\\\s\u0000-\u001f\u007f]/.test(normalized) || !normalized.startsWith(`${ORIGIN}/`)) return null;
+  const route = normalized.slice(ORIGIN.length).split('#', 1)[0]!;
+  const dynamic = /^\/modules\/article\/reader\.php\?([^#]+)$/.exec(route);
+  if (dynamic) {
+    const query: Record<string, string> = Object.create(null);
+    for (const part of dynamic[1]!.split('&')) {
+      if (allowChallengeParams && isCloudflareChallengeParam(part)) continue;
+      const item = /^(aid|cid)=(\d+)$/.exec(part);
+      if (!item || query[item[1]!] !== undefined) return null;
+      query[item[1]!] = item[2]!;
+    }
+    const aid = query.aid; const cid = query.cid ?? null;
+    if (!aid || !/^\d{1,12}$/.test(aid) || cid !== null && !/^\d{1,16}$/.test(cid)) return null;
+    return { remoteBookId: aid, chapterId: cid, canonicalUrl: `${ORIGIN}/modules/article/reader.php?aid=${aid}${cid === null ? '' : `&cid=${cid}`}` };
+  }
+  const fixed = /^(\/novel\/(?:\d+\/)?(\d{1,12})\/(?:index\.htm|(\d{1,16})\.htm))(?:\?([^#]*))?$/i.exec(route);
+  if (!fixed) return null;
+  const extraQuery = fixed[4];
+  if (extraQuery !== undefined) {
+    if (!allowChallengeParams) return null;
+    const parts = extraQuery.split('&').filter((part) => part.length > 0);
+    if (parts.some((part) => !isCloudflareChallengeParam(part))) return null;
+  }
+  return { remoteBookId: fixed[2]!, chapterId: fixed[3] ?? null, canonicalUrl: `${ORIGIN}${fixed[1]!}` };
 };
 
-/**
- * Cloudflare's passive bot-scoring loader (`/cdn-cgi/challenge-platform/scripts/jsd/…`) is injected
- * into ordinary pages the site served in full; only an interstitial that replaced the page is a
- * challenge. The passive reference is removed before the challenge markers are looked for, so a
- * complete detail page that merely carries it stays admissible.
- */
-const PASSIVE_CLOUDFLARE_SCRIPT = /\/cdn-cgi\/challenge-platform\/scripts\/jsd\/[^\s'"<>]*/gi;
-const sessionRemediation = (html: string): 'session-required' | 'verification-required' | null => {
-  if (/欢迎您/i.test(html) && /(?:退出登录|logout(?:\.php)?)/i.test(html)) return null;
-  if (/(?:captcha|cf-chl-|challenge-platform|人机验证|安全验证|验证码)/i.test(html.replace(PASSIVE_CLOUDFLARE_SCRIPT, ''))) {
-    return 'verification-required';
+const isChallengeScript = (source: string): boolean =>
+  /^\/cdn-cgi\/challenge-platform\/(?!(?:h\/[\w-]+\/)?scripts\/jsd\/)/i.test(
+    source.trim().replace(/^(?:https?:)?\/\/[^/?#]+/i, ''),
+  );
+const withoutComments = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, ' ');
+const visibleMarkup = (html: string): string => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+const CHROME_IDS = new Set(['top', 'left', 'header', 'footer']);
+const stripBalancedById = (html: string, ids: ReadonlySet<string>): string => {
+  let out = '';
+  let cursor = 0;
+  const openings = /<([a-z0-9]+)\b([^>]*)>/gi;
+  for (let match = openings.exec(html); match; match = openings.exec(html)) {
+    const tag = (match[1] ?? '').toLowerCase();
+    const id = attribute(match[2] ?? '', 'id')?.trim().toLowerCase() ?? '';
+    if (!ids.has(id)) continue;
+    const body = balancedElementBody(html, openings.lastIndex, tag);
+    if (body === null) continue;
+    const closeEnd = html.indexOf('>', openings.lastIndex + body.length) + 1;
+    if (closeEnd <= openings.lastIndex) continue;
+    out += html.slice(cursor, match.index) + ' ';
+    cursor = closeEnd;
+    openings.lastIndex = closeEnd;
   }
-  if (/<form\b[^>]*(?:login|signin)|(?:用户登录|会员登录|请先登录|登录后继续)/i.test(html)) {
-    return 'session-required';
+  return cursor === 0 ? html : out + html.slice(cursor);
+};
+const withoutPageChrome = (html: string): string =>
+  stripBalancedById(html.replace(/<(header|nav|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' '), CHROME_IDS);
+
+const pageBlock = (markup: string, visible: string, primary: string, finalUrl: string | undefined,
+  operation: string, chapter: string | null = null, chapterText = ''): PageBlock | null => {
+  for (const [, tag, attrs = '', script = ''] of markup.matchAll(/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi)) {
+    if (tag?.toLowerCase() !== 'script') continue;
+    if (isChallengeScript(attribute(attrs, 'src') ?? '') || /\b_?cf_chl_opt\s*=/i.test(script)) return 'verification-required';
+    for (const [, src = ''] of script.matchAll(/\bsrc\s*=\s*['"]([^'"\s]+)/gi)) {
+      if (isChallengeScript(src)) return 'verification-required';
+    }
   }
+  const challengeIdentity = /^(?:cf-chl-[\w-]+|challenge-(?:platform|form|stage|running))$/i;
+  for (const [, attrs = ''] of visible.matchAll(/<(?!img\b|link\b|meta\b|source\b)[a-z][\w-]*\b([^>]*)>/gi)) {
+    if (!/(?:chl-|challenge-)/i.test(attrs)) continue;
+    if (challengeIdentity.test(attribute(attrs, 'id') ?? '') || challengeIdentity.test(attribute(attrs, 'name') ?? '') ||
+        attribute(attrs, 'class')?.split(/\s+/u).some((value) => challengeIdentity.test(value))) return 'verification-required';
+  }
+
+  const title = firstText(primary, [/<title\b[^>]*>([\s\S]*?)<\/title>/i]) ?? '';
+  const loginAction = /^(?:(?:https?:)?\/\/www\.wenku8\.net\/|\/?)(?:login|signin)(?:\.php)?(?:[?#]|$)/i;
+  const body = primary.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, ' ').replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, ' ')
+    .replace(/<a\b([^>]*)>[\s\S]*?<\/a>/gi, (link, attrs: string) => loginAction.test(attribute(attrs, 'href') ?? '') ? ' ' : link);
+  // Preserve the untyped probe's stale-form exception, not an exception to explicit gate notices.
+  const staleGenericLogin = operation === 'generic' && /<form\b/i.test(visible) && (
+    (/欢迎您/i.test(visible) && /(?:退出登录|logout(?:\.php)?)/i.test(visible)) || hasConcreteBookAnchor(primary) ||
+    (bookIdentityFromUrl(finalUrl ?? '') !== null && documentTitle(primary) !== null) || hasConcreteDetailDocument(primary)
+  );
+  const bodyNotice = gateNotice(stripTags(body));
+  const staleFormLabel = bodyNotice === 'session-required' && staleGenericLogin && !stripTags(body.replace(/<form\b[^>]*>[\s\S]*?<\/form>/gi, ' '));
+  const notices = [gateNotice(title) ?? gateNotice(primaryPageTitle(title)), staleFormLabel || bodyNotice === 'access-denied' ? null : bodyNotice];
+  const plainText = /[^<]+(?=<\/)/y;
+  let bareDenial = bodyNotice === 'access-denied';
+  for (const opening of body.matchAll(/<(h[12]|div|main|p|td|section)\b([^>]*)>/gi)) {
+    const [, tag = '', attrs = ''] = opening;
+    const notice = /^h[12]$/i.test(tag) || attribute(attrs, 'role') === 'alert' ||
+      ['blocktitle', 'blockcontent', 'error'].some((id) => matchesContainerIdentity(attrs, id));
+    const start = opening.index + opening[0].length;
+    let block: PageBlock | null;
+    if (notice || matchesContainerIdentity(attrs, 'content')) {
+      const text = balancedElementBody(body, start, tag);
+      block = text === null ? null : gateNotice(stripTags(text));
+    } else {
+      plainText.lastIndex = start;
+      const text = plainText.exec(body)?.[0] ?? '';
+      block = gateNotice(text);
+      if (block !== 'access-denied' && !(block === 'verification-required' && /^\s*cf-chl-/i.test(text))) continue;
+    }
+    if (block === 'access-denied' && !notice) bareDenial = true;
+    else if (block !== null) notices.push(block);
+  }
+  if (notices.includes('verification-required')) return 'verification-required';
+  if (notices.includes('access-denied')) return 'access-denied';
+  if (chapter !== null && chapterContainsOnlyDenial(chapter, chapterText)) {
+    if (!hasChapterIllustration(chapter)) return 'access-denied';
+  } else if (bareDenial) {
+    if (bodyNotice === 'access-denied') return 'access-denied';
+    const withoutBookLinks = body.replace(/<a\b([^>]*)>[\s\S]*?<\/a>/gi, (link, attrs: string) =>
+      bookIdentityFromUrl(attribute(attrs, 'href') ?? '') !== null ? ' ' : link);
+    if (gateNotice(stripTags(withoutBookLinks)) === 'access-denied') return 'access-denied';
+  }
+  if (notices.includes('session-required') || /^https:\/\/www\.wenku8\.net\/login\.php(?:[?#]|$)/i.test(finalUrl ?? '')) return 'session-required';
+  const privateOrGeneric = operation === 'remote-library' || operation === 'generic';
+  const loginName = /^(?:login|signin)(?:[-_]?form)?$/i;
+  const formScope = privateOrGeneric ? visible : primary;
+  for (const form of formScope.matchAll(/<form\b([^>]*)>/gi)) {
+    const attrs = form[1] ?? '';
+    if (!loginName.test(attribute(attrs, 'id') ?? '') && !loginName.test(attribute(attrs, 'name') ?? '') &&
+        !loginAction.test(attribute(attrs, 'action') ?? '')) continue;
+    if (!staleGenericLogin) return 'session-required';
+    const formBody = balancedElementBody(formScope, form.index + form[0].length, 'form');
+    if (formBody !== null && /<input\b[^>]*\stype\s*=\s*(?:"password"|'password'|password(?=\s|\/?>))/i.test(formBody)) return 'session-required';
+  }
+  if (notices.includes('rate-limited')) return 'rate-limited';
+  if (notices.includes('session-expired')) return 'session-expired';
   return null;
 };
 
-const looksLikeEmptySearch = (html: string, finalUrl: string | undefined): boolean => {
-  if (!finalUrl || !/^https:\/\/www\.wenku8\.net\/modules\/article\/search\.php(?:[?#]|$)/i.test(finalUrl)) return false;
+const SEARCH_ROUTE = /^https:\/\/www\.wenku8\.net\/modules\/article\/search\.php(?:[?#]|$)/i;
+const hasClosedDocument = (html: string): boolean => {
   const opening = /<html\b[^>]*>/i.exec(html);
-  if (!opening || !/<\/html>\s*$/i.test(html) || balancedElementBody(html, opening.index + opening[0].length, 'html') === null) return false;
+  return opening !== null && /<\/html>\s*$/i.test(html) &&
+    balancedElementBody(html, opening.index + opening[0].length, 'html') !== null;
+};
+const primaryMarkup = (html: string): string => withoutPageChrome(visibleMarkup(withoutComments(html)));
+
+const looksLikeEmptySearch = (html: string, finalUrl: string | undefined): boolean => {
+  if (!SEARCH_ROUTE.test(finalUrl ?? '') || !hasClosedDocument(html)) return false;
   const text = stripTags(html);
   // Wenku8 keeps the search-result heading and a single-page pager even when there are no rows.
   // Neither a blank page nor an incomplete result-card list is evidence of an empty query.
@@ -317,7 +542,7 @@ const looksLikeEmptySearch = (html: string, finalUrl: string | undefined): boole
   const anchors = /<a\b([^>]*)>/gi;
   for (let match = anchors.exec(html); match; match = anchors.exec(html)) {
     const href = attribute(match[1] ?? '', 'href');
-    if (href && /(?:\/book\/|articleinfo\.php)/i.test(href)) return false;
+    if (href && /^(?:(?:https?:)?\/\/www\.wenku8\.net\/)?\/?(?:book\/|(?:modules\/article\/)?articleinfo\.php\?)/i.test(href)) return false;
   }
   return true;
 };
@@ -330,17 +555,25 @@ const looksLikeDetail = (html: string): boolean => {
   return hasTitle && hasAuthor && hasSupportingDetail;
 };
 
+const chapterUrlFromHref = (href: string, remoteBookId: string): string => {
+  const relativeId = /^(\d{1,16})\.htm(?:$|[?#])/i.exec(href)?.[1];
+  const base = `${ORIGIN}/modules/article/reader.php`;
+  if (relativeId) return `${base}?aid=${remoteBookId}&cid=${relativeId}`;
+  return href.startsWith('?') ? `${base}${href}` : absoluteUrl(href, base);
+};
+
 const looksLikeDirectory = (html: string, remoteBookId: string): boolean => {
-  const staticChapter = new RegExp(`/novel/(?:\\d+/)?${remoteBookId}/\\d{1,16}\\.htm`, 'i').test(html);
-  const dynamicChapter = new RegExp(`reader\\.php\\?[^"'< >]*aid=${remoteBookId}(?:&amp;|&)cid=`, 'i').test(html);
-  return (/(?:class=["'](?:ccss|vcss)["'])/i.test(html) || staticChapter || dynamicChapter) && (staticChapter || dynamicChapter);
+  for (const [, attrs = '', text = ''] of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = attribute(attrs, 'href');
+    if (!href || !stripTags(text)) continue;
+    const identity = readerIdentityFromUrl(chapterUrlFromHref(href, remoteBookId));
+    if (identity?.remoteBookId === remoteBookId && identity.chapterId !== null) return true;
+  }
+  return false;
 };
 
 const completeUpdateDirectoryMarkup = (html: string, remoteBookId: string): string | null => {
-  const htmlOpening = /<html\b[^>]*>/i.exec(html);
-  if (htmlOpening === null || !/<\/html>\s*$/i.test(html) ||
-    balancedElementBody(html, htmlOpening.index + htmlOpening[0].length, 'html') === null ||
-    !looksLikeDirectory(html, remoteBookId)) return null;
+  if (!hasClosedDocument(html) || !looksLikeDirectory(html, remoteBookId)) return null;
   if (/<a\b[^>]*\bhref=[^>]*(?:[?&](?:page|p|pageIndex)=|\bpage=)[^>]*>[\s\S]*?(?:下一页|下页|next)\s*<\/a>/i.test(html)) {
     return null;
   }
@@ -356,6 +589,18 @@ const completeUpdateDirectoryMarkup = (html: string, remoteBookId: string): stri
     if (directory === null || !looksLikeDirectory(directory, remoteBookId)) return null;
   }
   return directory;
+};
+
+const looksLikeShelf = (html: string): boolean => {
+  if (/\bdata-next-cursor=["'][^"']+["']/i.test(html) && /\bdata-complete=["']true["']/i.test(html)) return false;
+  const emptyShelf = /(?:书架为空|書架為空|(?:已收藏|本组有|本組有)\s*0\s*本)/u;
+  const shelf = findBalancedContainer(html, ['bookcase']);
+  if (shelf !== null && (hasConcreteBookAnchor(shelf) || emptyShelf.test(stripTags(shelf)))) return true;
+  for (const table of html.matchAll(/<table\b[^>]*>/gi)) {
+    const body = balancedElementBody(html, table.index + table[0].length, 'table');
+    if (body !== null && (hasConcreteBookAnchor(body) || emptyShelf.test(stripTags(body)))) return true;
+  }
+  return false;
 };
 
 const looksLikeChapter = (html: string, fallbackTitle: string | undefined = undefined): boolean => {
@@ -382,39 +627,42 @@ export const classifyPage = (
   operation: 'generic' | 'search' | 'home' | 'detail' | 'directory' | 'update-check' | 'chapter' | 'remote-library' = 'generic',
   remoteBookId?: string,
   chapterId?: string,
-): 'ok' | 'session-required' | 'verification-required' | 'malformed' => {
-  if (operation === 'generic') {
-    if (hasConcreteBookAnchor(html) || (finalUrl !== undefined && bookIdentityFromUrl(finalUrl) !== null && documentTitle(html) !== null) || hasConcreteDetailDocument(html)) {
-      return 'ok';
-    }
-    return sessionRemediation(html) ?? 'ok';
-  }
-  const remediation = sessionRemediation(html);
-  if (remediation !== null) return remediation;
+): 'ok' | PageBlock | 'malformed' => {
+  const markup = withoutComments(html);
+  const visible = visibleMarkup(markup);
+  const content = withoutPageChrome(visible);
+  const chapter = operation === 'chapter' ? chapterContent(content) : null;
+  const chapterText = chapter === null ? '' : stripTags(chapter);
+  const blocked = pageBlock(markup, visible, content, finalUrl, operation, chapter, chapterText);
+  if (blocked !== null) return blocked;
+  if (operation === 'generic') return 'ok';
+  if (/<html\b/i.test(content) && !hasClosedDocument(content)) return 'malformed';
+  const url = finalUrl ?? '';
+  if (!url.startsWith(`${ORIGIN}/`)) return 'malformed';
   if (operation === 'search') {
-    const redirected = finalUrl ? bookIdentityFromUrl(finalUrl) : null;
-    return (redirected !== null && looksLikeDetail(html)) || hasConcreteBookAnchor(html) || looksLikeEmptySearch(html, finalUrl) ? 'ok' : 'malformed';
+    if (bookIdentityFromUrl(url) !== null) return looksLikeDetail(content) ? 'ok' : 'malformed';
+    return SEARCH_ROUTE.test(url) && (hasConcreteBookAnchor(content) || looksLikeEmptySearch(content, url)) ? 'ok' : 'malformed';
   }
   if (operation === 'home') {
-    return hasConcreteBookAnchor(html) ? 'ok' : 'malformed';
+    return /^https:\/\/www\.wenku8\.net\/(?:index\.php|zt\/sugoi\/20\d{2}\.php|modules\/article\/(?:tags|toplist)\.php)?(?:[?#]|$)/i.test(url) &&
+      hasConcreteBookAnchor(content) ? 'ok' : 'malformed';
   }
   if (operation === 'remote-library') {
-    return (hasConcreteBookAnchor(html) || /(?:bookcase|收藏|书架|您的书架)/i.test(html)) ? 'ok' : 'malformed';
+    return /^https:\/\/www\.wenku8\.net\/modules\/article\/bookcase\.php(?:[?#]|$)/i.test(url) &&
+      looksLikeShelf(content) ? 'ok' : 'malformed';
   }
   if (!remoteBookId) return 'malformed';
   if (operation === 'detail') {
-    return bookIdentityFromUrl(finalUrl ?? '')?.remoteBookId === remoteBookId && looksLikeDetail(html) ? 'ok' : 'malformed';
+    return bookIdentityFromUrl(url)?.remoteBookId === remoteBookId && looksLikeDetail(content) ? 'ok' : 'malformed';
   }
+  const identity = readerIdentityFromUrl(url, true);
   if (operation === 'directory') {
-    const identity = readerIdentityFromUrl(finalUrl);
-    return identity?.remoteBookId === remoteBookId && identity.chapterId === null && looksLikeDirectory(html, remoteBookId) ? 'ok' : 'malformed';
+    return identity?.remoteBookId === remoteBookId && identity.chapterId === null && looksLikeDirectory(content, remoteBookId) ? 'ok' : 'malformed';
   }
   if (operation === 'update-check') {
-    const identity = readerIdentityFromUrl(finalUrl);
-    return identity?.remoteBookId === remoteBookId && identity.chapterId === null && completeUpdateDirectoryMarkup(html, remoteBookId) !== null ? 'ok' : 'malformed';
+    return identity?.remoteBookId === remoteBookId && identity.chapterId === null && completeUpdateDirectoryMarkup(content, remoteBookId) !== null ? 'ok' : 'malformed';
   }
-  const identity = readerIdentityFromUrl(finalUrl);
-  return identity?.remoteBookId === remoteBookId && identity.chapterId === chapterId && looksLikeChapter(html) ? 'ok' : 'malformed';
+  return chapterId && identity?.remoteBookId === remoteBookId && identity.chapterId === chapterId && looksLikeChapter(content) ? 'ok' : 'malformed';
 };
 const buildSearchRequestForType = (
   searchtype: 'articlename' | 'author',
@@ -449,6 +697,7 @@ export const parseSearch = (
   finalUrl?: string,
 ): { items: BookSummary[]; diagnostics: Diagnostic[] } => {
   if (finalUrl) {
+    html = primaryMarkup(html);
     const redirectedIdentity = bookIdentityFromUrl(finalUrl);
     if (redirectedIdentity) {
       try {
@@ -847,19 +1096,11 @@ export const parseDirectory = (html: string, remoteBookId: string) => {
     const href = attribute(match[3] ?? '', 'href');
     const title = stripTags(match[4] ?? '');
     if (!href || !title) continue;
-    const decodedHref = decodeEntities(href);
-    const queryAid = /[?&]aid=(\d{1,12})(?:[&#]|$)/i.exec(decodedHref)?.[1];
-    const queryCid = /[?&]cid=(\d{1,16})(?:[&#]|$)/i.exec(decodedHref)?.[1];
-    const staticMatch = /\/novel\/(?:\d+\/)?(\d{1,12})\/(\d{1,16})\.htm(?:$|[?#])/i.exec(decodedHref);
-    const relativeChapterId = /^(\d{1,16})\.htm(?:$|[?#])/i.exec(decodedHref)?.[1];
-    const chapterId = queryCid ?? staticMatch?.[2] ?? relativeChapterId;
-    const addressedBookId = queryAid ?? staticMatch?.[1] ?? (relativeChapterId ? remoteBookId : undefined);
-    if (!chapterId || addressedBookId !== remoteBookId || seen.has(chapterId)) continue;
-    const url = relativeChapterId
-      ? `${ORIGIN}/modules/article/reader.php?aid=${remoteBookId}&cid=${chapterId}`
-      : absoluteUrl(decodedHref, `${ORIGIN}/modules/article/reader.php?aid=${remoteBookId}`);
-    if (!url.startsWith(`${ORIGIN}/`)) continue;
-    chapters.push({ chapterId, title, url, volumeTitle });
+    const url = chapterUrlFromHref(href, remoteBookId);
+    const identity = readerIdentityFromUrl(url);
+    if (identity?.remoteBookId !== remoteBookId || !identity.chapterId || seen.has(identity.chapterId)) continue;
+    const { chapterId, canonicalUrl } = identity;
+    chapters.push({ chapterId, title, url: canonicalUrl, volumeTitle });
     seen.add(chapterId);
   }
   if (!chapters.length) throw new Error('EMPTY_SOURCE_RESPONSE');
@@ -884,7 +1125,7 @@ export const buildUpdateCheckV2Request = (remoteBookId: string): NetworkRequest 
 };
 
 export const parseUpdateCheckV2 = (html: string, remoteBookId: string) => {
-  const completeDirectory = completeUpdateDirectoryMarkup(html, remoteBookId);
+  const completeDirectory = completeUpdateDirectoryMarkup(primaryMarkup(html), remoteBookId);
   if (completeDirectory === null) throw new Error('INCOMPLETE_UPDATE_DIRECTORY');
   const directory = parseDirectory(completeDirectory, remoteBookId);
   return {
@@ -899,15 +1140,13 @@ export const parseUpdateCheckV2 = (html: string, remoteBookId: string) => {
 
 export const buildChapterRequest = (url: string, remoteBookId: string, chapterId: string): NetworkRequest => {
   if (!/^\d{1,12}$/.test(remoteBookId) || !/^\d{1,16}$/.test(chapterId)) throw new Error('INVALID_CHAPTER_ID');
-  const normalized = absoluteUrl(url, `${ORIGIN}/modules/article/reader.php?aid=${remoteBookId}`);
+  const normalized = absoluteUrl(url, `${ORIGIN}/modules/article/reader.php?aid=${remoteBookId}`)
+    .replace(/^http:\/\/www\.wenku8\.net\//i, `${ORIGIN}/`);
   if (!normalized.startsWith(`${ORIGIN}/`)) throw new Error('ORIGIN_NOT_GRANTED');
-  const queryAid = /[?&]aid=(\d{1,12})(?:[&#]|$)/i.exec(normalized)?.[1];
-  const queryCid = /[?&]cid=(\d{1,16})(?:[&#]|$)/i.exec(normalized)?.[1];
-  const staticMatch = /\/novel\/(?:\d+\/)?(\d{1,12})\/(\d{1,16})\.htm(?:$|[?#])/i.exec(normalized);
-  if (!((queryAid === remoteBookId && queryCid === chapterId) ||
-    (staticMatch?.[1] === remoteBookId && staticMatch?.[2] === chapterId))) throw new Error('CHAPTER_IDENTITY_MISMATCH');
+  const identity = readerIdentityFromUrl(normalized);
+  if (identity?.remoteBookId !== remoteBookId || identity.chapterId !== chapterId) throw new Error('CHAPTER_IDENTITY_MISMATCH');
   return {
-    url: normalized,
+    url: identity.canonicalUrl,
     method: 'GET',
     headers: { Accept: 'text/html,application/xhtml+xml' },
     decode: 'gb18030',
@@ -983,32 +1222,109 @@ export const buildRemoteLibraryRequest = (cursor: string | null): NetworkRequest
   };
 };
 
+const parseShelfBooks = (html: string): BookSummary[] => {
+  const { items } = parseSearch(html);
+  const parsedIds = new Set<string>();
+  for (const { remoteBookId } of items) parsedIds.add(remoteBookId);
+  const memberRoute = /^(?:(?:[a-z][\w+.-]*:)?\/\/[^/?#]+\/)?\/?(?:book\/|(?:modules\/article\/)?(?:articleinfo|readbookcase)\.php(?:[?#]|$))/i;
+  for (const [, attrs = ''] of html.matchAll(/<a\b([^>]*)>/gi)) {
+    const href = attribute(attrs, 'href');
+    if (!href || !memberRoute.test(href.trim()) || isBookcaseChapterUrl(href)) continue;
+    const identity = bookIdentityFromUrl(href);
+    if (!identity || !parsedIds.has(identity.remoteBookId)) throw new Error('MALFORMED_SOURCE_RESPONSE');
+  }
+  return items;
+};
+
+const parseSelectedClasslistTarget = (selectBody: string): string => {
+  let remoteTargetId: string | null = null;
+  let firstTargetId: string | null = null;
+  for (const [, attrs = ''] of selectBody.matchAll(/<option\b([^>]*)>/gi)) {
+    const optionTargetId = attribute(attrs, 'value')?.trim() || null;
+    firstTargetId ??= optionTargetId;
+    if (!/(?:^|\s)selected(?=\s|=|$)/i.test(attrs)) continue;
+    if (optionTargetId === null) throw new Error('MALFORMED_SOURCE_RESPONSE');
+    remoteTargetId = optionTargetId;
+    break;
+  }
+  remoteTargetId ??= firstTargetId;
+  if (remoteTargetId === null) throw new Error('MALFORMED_SOURCE_RESPONSE');
+  return remoteTargetId;
+};
+
+const findClasslistSelectBody = (fragment: string): string | null => {
+  const selects = /<select\b([^>]*)>/gi;
+  let match: RegExpExecArray | null;
+  do {
+    match = selects.exec(fragment);
+  } while (match !== null && attribute(match[1] ?? '', 'name')?.trim() !== 'classlist');
+  if (match === null) return null;
+  const body = balancedElementBody(fragment, selects.lastIndex, 'select');
+  if (body === null) throw new Error('MALFORMED_SOURCE_RESPONSE');
+  return body;
+};
+
+const shelfRowAuthor = (rowContent: string): string | null => {
+  const cells = [...rowContent.matchAll(/<td\b[^>]*>([\s\S]*?)(?=<\/?td\b|<\/?tr\b|$)/gi)].map((match) => match[1] ?? '');
+  const titleCellIndex = cells.findIndex((cell) => /<a\b([^>]*)>/i.test(cell) && [...cell.matchAll(/<a\b([^>]*)>/gi)].some(([, attrs = '']) => {
+    const href = attribute(attrs, 'href');
+    return href !== null && bookIdentityFromUrl(href) !== null;
+  }));
+  if (titleCellIndex < 0 || titleCellIndex + 1 >= cells.length) return null;
+  const candidate = cells[titleCellIndex + 1]!;
+  if (/<(?:select|input|button|form)\b/i.test(candidate)) return null;
+  if ([...candidate.matchAll(/<a\b([^>]*)>/gi)].some(([, attrs = '']) => {
+    const href = attribute(attrs, 'href') ?? '';
+    return !/authorarticle\.php/i.test(href);
+  })) return null;
+  const text = stripTags(candidate).replace(/^(?:小说作者|文章作者|作者)\s*[：:]\s*/u, '').trim();
+  if (!text || text.length > 128 || /^\d{2,4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(text)) return null;
+  return text;
+};
+
 export const parseRemoteLibrary = (html: string): { items: BookSummary[]; nextCursor: string | null; complete: boolean } => {
-  const rows = Array.from(html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi));
-  const items = rows.flatMap((row) => {
+  let pageTargetId: string | null = null;
+  for (const caption of html.matchAll(/<caption\b[^>]*>([\s\S]*?)<\/caption\s*>/gi)) {
+    const selectBody = findClasslistSelectBody(caption[1] ?? '');
+    if (selectBody !== null) {
+      pageTargetId = parseSelectedClasslistTarget(selectBody);
+      break;
+    }
+  }
+  const rows = Array.from(html.matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<\/?tr\b|<\/(?:tbody|thead|tfoot|table)\b|$)/gi));
+  const rawItems: Array<{ book: BookSummary; rowTargetId: string | null }> = [];
+  for (const row of rows) {
     const rowContent = row[1] ?? '';
     const rowHtml = `<html><body><table><tr>${rowContent}</tr></table></body></html>`;
-    const parsed = parseSearch(rowHtml).items;
-    const select = /<select\b[^>]*name=["']classlist["'][^>]*>([\s\S]*?)<\/select>/i.exec(rowContent)?.[1];
-    let remoteTargetId: string | null = null;
-    if (select) {
-      let firstTargetId: string | null = null;
-      for (const option of select.matchAll(/<option\b([^>]*)>/gi)) {
-        const attributes = option[1] ?? '';
-        const optionTargetId = /\bvalue\s*=\s*["']([^"']+)["']/i.exec(attributes)?.[1]?.trim() ?? null;
-        firstTargetId ??= optionTargetId;
-        if (!/\bselected(?:\s*=\s*(?:["']selected["']|selected))?/i.test(attributes)) continue;
-        remoteTargetId = optionTargetId;
-        break;
+    const parsed = parseShelfBooks(rowHtml);
+    const selectBody = findClasslistSelectBody(rowContent);
+    // A grouped member row still declares a book when its link is missing or broken,
+    // while Wenku8's shelf header bar carries the page-level group selector.
+    if (!parsed.length) {
+      if (selectBody !== null) {
+        const isHeaderBar = (/<th\b/i.test(rowContent) && !/<td\b/i.test(rowContent)) ||
+          /(?:选择分组|選擇分組|您的书架|您的書架)/u.test(stripTags(rowContent));
+        if (!isHeaderBar) throw new Error('MALFORMED_SOURCE_RESPONSE');
+        pageTargetId ??= parseSelectedClasslistTarget(selectBody);
       }
-      remoteTargetId ??= firstTargetId;
+      continue;
     }
-    return parsed.map((book) => ({ ...book, remoteTargetId }));
-  });
-  const parsedItems = items.length > 0 ? items : parseSearch(html).items;
+    const rowTargetId = selectBody !== null ? parseSelectedClasslistTarget(selectBody) : null;
+    const rowAuthor = parsed.length === 1 && parsed[0]!.author === null ? shelfRowAuthor(rowContent) : null;
+    for (const book of parsed) {
+      rawItems.push({
+        book: book.author === null && rowAuthor !== null ? { ...book, author: rowAuthor } : book,
+        rowTargetId,
+      });
+    }
+  }
+  const items = rawItems.map(({ book, rowTargetId }) => ({ ...book, remoteTargetId: rowTargetId ?? pageTargetId }));
+  const parsedItems = items.length > 0 ? items : parseShelfBooks(html);
   const cursor = /data-next-cursor=["']([^"']+)["']/i.exec(html)?.[1] ?? null;
   requireRemoteCursor(cursor);
-  const complete = /data-complete=["']true["']/i.test(html) || cursor === null;
+  const declaredComplete = /data-complete=["'](true|false)["']/i.exec(html)?.[1]?.toLowerCase() ?? null;
+  if (cursor !== null && declaredComplete === 'true') throw new Error('MALFORMED_SOURCE_RESPONSE');
+  const complete = declaredComplete !== null ? declaredComplete === 'true' : cursor === null;
   return { items: parsedItems, nextCursor: cursor, complete };
 };
 
@@ -1155,10 +1471,15 @@ export const parseRemoteLibraryTargets = (html: string) => {
       targets.push({ targetId, displayName, ...(parentId ? { parentId } : {}), kind });
     }
   } else {
-    const selectMatch = /<select\b[^>]*name=["']classlist["'][^>]*>([\s\S]*?)<\/select>/i.exec(html);
-    if (selectMatch?.[1]) {
-      for (const option of selectMatch[1].matchAll(/<option\b[^>]*value=["']([^"']+)["'][^>]*>([\s\S]*?)<\/option>/gi)) {
-        const targetId = (option[1] ?? '').trim();
+    const selects = /<select\b([^>]*)>/gi;
+    let match: RegExpExecArray | null;
+    do {
+      match = selects.exec(html);
+    } while (match !== null && attribute(match[1] ?? '', 'name')?.trim() !== 'classlist');
+    const selectBody = match !== null ? balancedElementBody(html, selects.lastIndex, 'select') : null;
+    if (selectBody !== null) {
+      for (const option of selectBody.matchAll(/<option\b([^>]*)>([\s\S]*?)(?=<\/option\s*>|<option\b|$)/gi)) {
+        const targetId = (attribute(option[1] ?? '', 'value') ?? '').trim();
         const displayName = stripTags(option[2] ?? '').trim();
         if (!/^[a-zA-Z0-9_-]{1,64}$/.test(targetId) || !displayName || displayName.length > 128) throw new Error('MALFORMED_TARGETS');
         targets.push({ targetId, displayName, kind: 'folder' });
