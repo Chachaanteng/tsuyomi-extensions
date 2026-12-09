@@ -94,8 +94,10 @@ const HOME_CATEGORY_TAGS = {
 type Diagnostic = { stage: string; safeCode: string };
 
 const decodeEntities = (value: string): string => value
-  .replace(/&#(\d+);/g, (_, decimal: string) => String.fromCodePoint(Number(decimal)))
-  .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+  .replace(/&#(x[0-9a-f]+|\d+);/gi, (_, numeric: string) => {
+    const cp = numeric[0]?.toLowerCase() === 'x' ? Number.parseInt(numeric.slice(1), 16) : Number(numeric);
+    return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
+  })
   .replace(/&nbsp;/gi, ' ')
   .replace(/&amp;/gi, '&')
   .replace(/&lt;/gi, '<')

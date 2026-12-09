@@ -785,3 +785,12 @@ test('Wenku classifyPage accepts Cloudflare __cf_chl_* query params on chapter/d
     /CHAPTER_IDENTITY_MISMATCH/,
   );
 });
+
+test('Wenku decodeEntities substitutes replacement character for zero, out-of-range, and surrogate numeric references', () => {
+  const html = `<html><body><table class="grid">
+    <caption>您的书架可收藏 600 本，已收藏 1 本，本组有 1 本。</caption>
+    <tr><td><input type="checkbox" value="1"></td><td><a href="https://www.wenku8.net/modules/article/readbookcase.php?aid=1973&amp;bid=1">A&#0;B&#x110000;C&#xd800;D&#57343;E&#x4e2d;</a></td><td>作者</td><td>最新</td><td></td><td>26-11-22</td><td></td></tr>
+  </table></body></html>`;
+  const result = parseRemoteLibrary(html);
+  assert.equal(result.items[0].title, 'A\ufffdB\ufffdC\ufffdD\ufffdE中');
+});

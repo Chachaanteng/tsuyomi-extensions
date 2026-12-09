@@ -16,6 +16,7 @@
 
 ### Changed
 
+- Guard `decodeEntities` numeric character references in Wenku8 against zero, out-of-range (`> 0x10FFFF`), and UTF-16 surrogate code points, substituting `\uFFFD` instead of throwing `RangeError`.
 - Wenku8 distinguishes the requested reading content from sign-in or verification pages even when ordinary navigation contains a login link or a passive resource. No new origin, browser recovery or permission.
 - Reuse one archive-path-sorted file list for integrity and ZIP assembly, removing the duplicate copy/sort without changing signed-v1 or local-unsigned-v2 bytes. The vendored v2 schema retains its Apache-2.0 notice.
 
