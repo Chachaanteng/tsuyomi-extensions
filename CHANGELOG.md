@@ -7,6 +7,7 @@
 
 ### Added
 
+- Validated optional `display.icon` monochrome `.svg` archive paths (relative `.svg` up to 512 chars, `1..16,384` bytes, present in packaged files) in `tools/package-hxp.mjs` and `tools/prepare-release.mjs` against synced unreleased `hxp-manifest-v1` / `hxp-manifest-v2` schemas, and bundled the normalized monochrome `src/wenku8/assets/icon.svg` mark in `release/sources.json` with `LICENSES/MIT.txt`, `REUSE.toml`, and `THIRD_PARTY_NOTICES.md` entries.
 - Extracted the extension subtree into its independent filtered-history repository at monorepo checkpoint `09e0cb7`; the new collective derivative scope is AGPL-3.0-only while historical Apache-2.0 grants and notices remain preserved.
 - Added standalone CI, deterministic explicit-key production HXP packaging, and offline signed `tsuyomi-repository` v1 catalog generation. Neither tool creates keys, publishes artifacts, or accepts the public deterministic fixture key.
 - Added an activation-gated automated distribution workflow: data-only contributor build inputs, separately pinned protected signing tools, immutable GitHub Release assets, exact-commit corresponding source, authenticated catalog renewal and failed-run issue notification. Production secrets and first publication are not provisioned by this change.
@@ -16,6 +17,7 @@
 
 ### Changed
 
+- Aligned Wenku8 page classification and bookcase parsing with architecture refactor v3.1, parsing real `bookcase.php` `readbookcase` `aid`/`bid` rows, chapter links, caption `classlist`, and empty counts, and admitting Cloudflare `__cf_chl_*` query parameters on chapter and directory `finalUrl` values while rejecting unknown parameters.
 - Guard `decodeEntities` numeric character references in Wenku8 against zero, out-of-range (`> 0x10FFFF`), and UTF-16 surrogate code points, substituting `\uFFFD` instead of throwing `RangeError`.
 - Wenku8 distinguishes the requested reading content from sign-in or verification pages even when ordinary navigation contains a login link or a passive resource. No new origin, browser recovery or permission.
 - Reuse one archive-path-sorted file list for integrity and ZIP assembly, removing the duplicate copy/sort without changing signed-v1 or local-unsigned-v2 bytes. The vendored v2 schema retains its Apache-2.0 notice.
