@@ -29,6 +29,9 @@ const fixtureRoot = async () => {
   const compiledPath = join(root, 'dist/modules/wenku8/index.mjs');
   await mkdir(dirname(compiledPath), { recursive: true });
   await writeFile(compiledPath, 'export default { source: "test" };\n');
+  const iconPath = join(root, 'src/wenku8/assets/icon.svg');
+  await mkdir(dirname(iconPath), { recursive: true });
+  await writeFile(iconPath, await readFile(join(projectRoot, 'src/wenku8/assets/icon.svg')));
   await mkdir(join(root, 'release'), { recursive: true });
   return { root, sources, compiledPath };
 };
@@ -62,7 +65,7 @@ test('prepare-release rejects unsafe source data, duplicate source IDs, and HXP 
   await assert.rejects(run(), /normalized relative slash path/);
 
   const unsafeCompiledPath = clone(sources);
-  unsafeCompiledPath.packages[0].files = { 'index.mjs': '../outside.mjs' };
+  unsafeCompiledPath.packages[0].files = { ...unsafeCompiledPath.packages[0].files, 'index.mjs': '../outside.mjs' };
   await writeSources(root, unsafeCompiledPath);
   await assert.rejects(run(), /files\.index\.mjs is invalid/);
 
@@ -94,7 +97,7 @@ test('prepare-release rejects a symbolic linked compiled input', async (t) => {
     throw error;
   }
   const symlinkedInput = clone(sources);
-  symlinkedInput.packages[0].files = { 'index.mjs': 'dist/modules/wenku8/linked.mjs' };
+  symlinkedInput.packages[0].files = { ...symlinkedInput.packages[0].files, 'index.mjs': 'dist/modules/wenku8/linked.mjs' };
   await writeSources(root, symlinkedInput);
   await assert.rejects(
     prepareRelease({ root, revision, output: join(root, 'release-input.json') }),

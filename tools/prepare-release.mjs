@@ -107,6 +107,11 @@ const validateManifestTemplate = (manifest, label, archivePaths) => {
   const entry = assertArchivePath(manifest.entry, `${label}.manifest.entry`);
   if (!entry.endsWith('.mjs')) fail(`${label}.manifest.entry must be an HXP entry path`);
   if (!archivePaths.has(entry)) fail(`${label}.files must supply manifest entry ${entry}`);
+  if (Object.hasOwn(manifest.display ?? {}, 'icon')) {
+    const icon = assertArchivePath(manifest.display.icon, `${label}.manifest.display.icon`);
+    if (!icon.endsWith('.svg') || icon.length > 512) fail(`${label}.manifest.display.icon must be a relative .svg archive path`);
+    if (!archivePaths.has(icon)) fail(`${label}.files must supply manifest display.icon ${icon}`);
+  }
   const completedManifest = {
     ...manifest,
     integrity: {
@@ -160,6 +165,9 @@ const preparePackage = async (source, index, root) => {
   for (const [archivePath, sourcePath] of mappings) {
     const bytes = await readRegularFile(root, sourcePath, `${label}.files.${archivePath}`);
     if (bytes.length > MAX_FILE_BYTES) fail(`${label}.files.${archivePath} exceeds ${MAX_FILE_BYTES} bytes`);
+    if (archivePath === manifest.display?.icon && (bytes.length === 0 || bytes.length > 16 * 1024)) {
+      fail(`${label}.files.${archivePath} must be 1..16384 bytes`);
+    }
     contentBytes += bytes.length;
     if (contentBytes >= MAX_PACKAGE_BYTES) fail(`${label}.files cannot fit within the ${MAX_PACKAGE_BYTES}-byte HXP package limit`);
     archiveBytes += 76 + 2 * Buffer.byteLength(archivePath, 'utf8') + bytes.length;

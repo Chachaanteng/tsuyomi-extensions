@@ -14,3 +14,9 @@ path = ["schemas/hxp-manifest-v1.schema.json", "schemas/hxp-manifest-v2.schema.j
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Tsuyomi Contributors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["src/*/assets/icon.svg"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 15dd"
+SPDX-License-Identifier = "MIT"
