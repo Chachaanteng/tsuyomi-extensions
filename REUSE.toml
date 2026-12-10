@@ -18,5 +18,5 @@ SPDX-License-Identifier = "Apache-2.0"
 [[annotations]]
 path = ["src/*/assets/icon.svg"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 15dd"
-SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = "2026 Tsuyomi Contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"
