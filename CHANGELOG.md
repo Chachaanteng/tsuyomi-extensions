@@ -7,6 +7,7 @@
 
 ### Added
 
+- Validated optional `display.icon` monochrome `.svg` archive paths (relative `.svg` up to 512 chars, `1..16,384` bytes, present in packaged files) in `tools/package-hxp.mjs` and `tools/prepare-release.mjs` against synced unreleased `hxp-manifest-v1` / `hxp-manifest-v2` schemas, and bundled the maintainer-authored normalized monochrome `src/wenku8/assets/icon.svg` mark (from `Hikari-novel-flutter-plus`, covered under `REUSE.toml` as `AGPL-3.0-only`) in `release/sources.json`.
 - Extracted the extension subtree into its independent filtered-history repository at monorepo checkpoint `09e0cb7`; the new collective derivative scope is AGPL-3.0-only while historical Apache-2.0 grants and notices remain preserved.
 - Added standalone CI, deterministic explicit-key production HXP packaging, and offline signed `tsuyomi-repository` v1 catalog generation. Neither tool creates keys, publishes artifacts, or accepts the public deterministic fixture key.
 - Added an activation-gated automated distribution workflow: data-only contributor build inputs, separately pinned protected signing tools, immutable GitHub Release assets, exact-commit corresponding source, authenticated catalog renewal and failed-run issue notification. Production secrets and first publication are not provisioned by this change.
@@ -15,7 +16,11 @@
 - Added explicit `package:hxp --unsigned-local` for local-file-only manifest v2, deriving deterministic complete integrity without a signing key or signature entry. Signed v1 packaging and production release configuration stay unchanged; protocol compatibility is `hxp-manifest-v2` (local import only). An artifact digest is bound to the exact compiled source at staging time, not this tooling change.
 
 ### Changed
+- Bump the production Wenku8 package in `release/sources.json` to `0.2.39` (superseding published `0.2.38`) for the v3.1 classification/bookcase alignment, `decodeEntities` numeric-reference guard, and optional monochrome `display.icon` mark. Signed manifest v1 and Host API compatibility `[1.2.0, 2.0.0)` are unchanged.
 
+- Aligned Wenku8 page classification and bookcase parsing with architecture refactor v3.1, parsing real `bookcase.php` `readbookcase` `aid`/`bid` rows, chapter links, caption `classlist`, and empty counts, and admitting Cloudflare `__cf_chl_*` query parameters on chapter and directory `finalUrl` values while rejecting unknown parameters.
+- Guard `decodeEntities` numeric character references in Wenku8 against zero, out-of-range (`> 0x10FFFF`), and UTF-16 surrogate code points, substituting `\uFFFD` instead of throwing `RangeError`.
+- Wenku8 distinguishes the requested reading content from sign-in or verification pages even when ordinary navigation contains a login link or a passive resource. No new origin, browser recovery or permission.
 - Bump the production Wenku8 package to `0.2.38` for the reviewed source corrections, avoiding replacement of the immutable published `0.2.37` bytes. Signed manifest v1 and Host API compatibility `[1.2.0, 2.0.0)` are unchanged; the protected release/catalog bind the exact signed HXP digest to the new version.
 
 - Reuse one archive-path-sorted file list for integrity and ZIP assembly, removing the duplicate copy/sort without changing signed-v1 or local-unsigned-v2 bytes. The vendored v2 schema retains its Apache-2.0 notice.

@@ -16,7 +16,7 @@
 | fast-uri | 3.1.5 | BSD-3-Clause | transitive Ajv dependency; development only |
 | json-schema-traverse | 1.0.0 | MIT | transitive Ajv dependency; development only |
 | require-from-string | 2.0.2 | MIT | transitive Ajv dependency; development only |
-| Tsuyomi Protocol HXP manifest schema | checkpoint `09e0cb7`, blob `af1107f7987386c07ae9d4646a635f354cb50355`, SHA-256 `1ff7d570d702229539317f54951ea53dfb7aa50a1c31d5f79287c967b47bbeb2` | Apache-2.0 | verbatim `tsuyomi-protocol/schemas/hxp-manifest-v1.schema.json`, used only to reject incompatible production HXP manifests before signing |
+| Tsuyomi Protocol HXP manifest schema (v1/v2) | unreleased active-contract snapshot, v1 SHA-256 `58a3f9d14a9df9842e48b9969d109b5352cd48f154296e05dd586028ca02078a`, v2 SHA-256 `a9854e0bc4e3fd58f351374f8825e633fbb5f1e3792659ec1fc1ece14dfb5920` | Apache-2.0 | verbatim `tsuyomi-protocol/schemas/hxp-manifest-v{1,2}.schema.json`, used only to reject incompatible HXP manifests before signing |
 | REUSE Tool | 6.2.0 | GPL-3.0-or-later | local/CI license validation only; not distributed |
 
 No third-party source code, binary, fixture, or distributable asset is adopted in the Phase 1 extension-contract baseline except the verbatim, Apache-2.0 HXP manifest schema identified above.

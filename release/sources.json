@@ -7,11 +7,12 @@
         "format": "tsuyomi-hxp",
         "manifestVersion": 1,
         "id": "org.tsuyomi.wenku8",
-        "version": "0.2.38",
+        "version": "0.2.39",
         "display": {
           "name": "Wenku8",
           "summary": "Wenku8 阅读与显式远程收藏来源",
-          "homepage": "https://www.wenku8.net"
+          "homepage": "https://www.wenku8.net",
+          "icon": "assets/icon.svg"
         },
         "hostApi": {
           "minInclusive": "1.2.0",
@@ -152,7 +153,8 @@
       "language": "zh-CN",
       "license": "AGPL-3.0-only",
       "files": {
-        "index.mjs": "dist/modules/wenku8/index.mjs"
+        "index.mjs": "dist/modules/wenku8/index.mjs",
+        "assets/icon.svg": "src/wenku8/assets/icon.svg"
       },
       "legacyMigration": {
         "fromPublisherFingerprint": "65b60673d6ed884bf01c2c222d82ada0740f29ac3355d6a925c81f17f47a27b8",

@@ -21,15 +21,31 @@ has no signature entry or publisher authentication; its integrity map only detec
 
 ## Rules
 
-1. Declare every network origin before use; HTTP is forbidden unless a future protocol version names an exceptional migration path.
-2. Treat cookies as host-managed, source-scoped state. An extension cannot enumerate or export them.
+1. Declare executable/navigation network origins before use; passive public media follows explicit media purpose and needs no CDN allowlist; HTTP is forbidden unless a future protocol version names an exceptional migration path.
+2. Treat cookies as host-managed, source-scoped state. Cookie storage/header APIs are not exposed. Complete trusted raw response bodies can contain credentials; public-media URL exfiltration is an explicitly accepted trust consequence, never a claim of prevention.
 3. Request Web login only when the source requires user authentication or verification. The host opens a controlled view; no automation bypasses CAPTCHAs, Cloudflare, or similar controls.
 4. Store only small source-local durable state through the quota-bound host storage API.
-5. Declare every supported remote-library write operation. Network access alone never authorizes `add`, `remove`, or `move`; writeback remains disabled until the user grants the capability and enables it for that source.
+5. Declare every supported remote-library write operation. Network access alone never authorizes `add`, `remove`, or `move`; ordinary nondestructive ADD/MOVE follows deliberate source-site intent without an extra app-specific first-use permission; destructive deletion/overwrite still requires explicit manual authorization.
 6. Extensions receive no device model, display-profile, panel-refresh, Compose, or Android rendering API. Their results must be presentation-neutral and must not require animation, color-only meaning, infinite scroll, pull-to-refresh, or a swipe-only action.
 7. Test against sanitized fixtures. Do not commit credentials, raw session data, copyrighted chapter payloads, or live-site test dependencies.
 
 The Host API and package contract are versioned external interfaces. This repository encodes each extension's compatible Host API range but deliberately has no relative-path dependency on a host or protocol checkout; consumers must bind a reviewed protocol revision independently.
+
+## Coordinated architecture reform — 2026-11-06
+
+The maintained producer checkout is `tsuyomi-extensions-search-20261012`; its existing development contract owns current executable producer details. This planning worktree does not define a second producer/policy engine. Accepted unreleased Host API 1.4 policy uses fixed `revision:2`, complete trusted raw-response parsing, generic declared admission, one-use producer-built favorite requests and normalized source-owned directory/catalogue interpretation. Old fixed public views, native token extraction/slots, site-family inverse parsers and mandatory Home/account bootstrap traversals are removed rather than retained as alternatives.
+
+Explicit search-v2 and in-place unreleased Reader-v2/projection media use `{url,purpose}` with public/static media anonymous on every hop and source-authenticated media confined to its source scope. Public CDN changes need no first-use/domain permission. Published search-v1/Reader-v1 stay immutable; old URL-only caches and portable legacy cover metadata remain source-authenticated, never public by reinterpretation. Full raw bodies can expose body credentials and emitted public media URLs can exfiltrate them; that trusted-extension consequence is explicitly accepted. Host Cookie/header APIs remain private. Stage 2/3 execution and tests belong to the coordinated Android implementation, not this planning document's evidence claims.
+
+Unreleased forum-v2 candidates declare nullable `nextStartPid` under producer-owned chronology, separately from authored display order. Host catalogue construction admits complete normalized metadata without eager target prefetch; only the selected start/next interval is physically checked, with local failure and independent story-boundary evidence for the last chapter. V1 remains physically readable with truthful catalogue upgrade-required when boundary metadata is absent; old caches default availability false.
+
+## ESJZone and Yamibo planning scope — 2026-10-12
+
+The source package covers **all ESJZone and Yamibo user-facing capabilities** in [Hikari Novel Plus at `928d16789ad12908a8a583ae7dc634570d8f49d7`](https://github.com/Xfire233/hikari_novel_flutter_plus/tree/928d16789ad12908a8a583ae7dc634570d8f49d7), including later Yamibo owner-catalogue validation, explicit adoption and cross-page chapters. [300X at `c30cd1de183a608b4dd9121dfe15acae31438a15`](https://github.com/belleangelina/300X/tree/c30cd1de183a608b4dd9121dfe15acae31438a15) is an additional Yamibo post-directory and cover behavior reference. The maintainer also requires Yamibo website favorite writeback, which is beyond Hikari's pull-only implementation. References define observable behavior, not implementation code to port. Reuse Tsuyomi's extension, protocol, host and Reader owners; do not copy Flutter architecture, cookie handling, raw-HTML persistence or rendering paths.
+
+The [parity and implementation plan](ESJZONE_YAMIBO_PLAN.md) owns this package's feature inventory, dependency order, pending decisions and acceptance mapping. A capability missing from the current SDK/host remains required work, not an exclusion or an implemented feature. Source-specific producers belong here; platform-neutral contracts and Android consumers remain in their independent owning components. Establish the protocol contract first, extension producers second and host consumers last, with immutable compatibility inputs.
+
+The maintainer subsequently authorized #65 full-source implementation and actual installed-plugin verification, including bounded Yamibo dedicated-account testing and a safe website-favorites writeback journey. Current website operation grammar and ESJ write-account access are not established; no unverified write capability may be advertised. This does not authorize a replay of Android 0.5.0 closeout, use of the frozen candidate, Git publication or package release. Existing origin/cookie isolation, per-book explicit remote-write authority under ADR 0012, local-library preservation and semantic-position guarantees remain binding. The parity plan records feature and evidence scope; applicable Android execution/lifecycle permission remains with G5.
 
 ## Production packaging and repository metadata
 

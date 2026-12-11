@@ -275,6 +275,12 @@ const hostMax = parseHostSemVer(template.hostApi?.maxExclusive, 'HXP manifest te
 if (compareHostSemVer(hostMin, hostMax) >= 0) fail('HXP manifest template.hostApi must have minInclusive < maxExclusive');
 const entryPath = assertArchivePath(template.entry, 'HXP manifest template.entry');
 if (!entryPath.endsWith('.mjs') || entryPath.length > 512) fail('HXP manifest template.entry must be an HXP entry path');
+const iconPath = Object.hasOwn(template.display ?? {}, 'icon')
+  ? assertArchivePath(template.display.icon, 'HXP manifest template.display.icon')
+  : null;
+if (iconPath !== null && (!iconPath.endsWith('.svg') || iconPath.length > 512)) {
+  fail('HXP manifest template.display.icon must be a relative .svg archive path');
+}
 if (unsignedLocal) {
   if (template.signing.algorithm !== 'none') fail('Unsigned local HXP manifest template.signing.algorithm must be none');
 } else {
@@ -295,6 +301,11 @@ for (const [archivePath, bytes] of files) {
 }
 if (fileEntries.size + (unsignedLocal ? 1 : 2) > MAX_FILE_COUNT) fail(`HXP archive exceeds ${MAX_FILE_COUNT} regular entries`);
 if (!fileEntries.has(entryPath)) fail(`HXP entry ${entryPath} is not supplied by --file`);
+if (iconPath !== null) {
+  const iconBytes = fileEntries.get(iconPath);
+  if (!iconBytes) fail(`HXP display.icon ${iconPath} is not supplied by --file`);
+  if (iconBytes.length === 0 || iconBytes.length > 16 * 1024) fail(`HXP display.icon ${iconPath} must be 1..16384 bytes`);
+}
 
 const privateKey = unsignedLocal ? null : readEd25519PrivateKey(await readRequired(options['--private-key'], 'private key'));
 if (privateKey && ed25519PublicKeyBytes(privateKey).toString('base64') === FIXTURE_PUBLIC_KEY_BASE64) {
