@@ -1,0 +1,2624 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "org.tsuyomi.esjzone",
+  "recognizedBookUrls": {
+    "version": 1,
+    "routes": [
+      {
+        "origin": "https://www.esjzone.one",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "detail"
+          },
+          {
+            "kind": "bookId",
+            "prefix": "",
+            "suffix": ".html"
+          }
+        ],
+        "query": []
+      }
+    ]
+  },
+  "home": {
+    "version": 2
+  },
+  "account": {
+    "version": 1,
+    "read": {
+      "origin": "https://www.esjzone.one",
+      "path": [
+        {
+          "kind": "literal",
+          "value": "my"
+        },
+        {
+          "kind": "literal",
+          "value": "view"
+        }
+      ],
+      "query": [],
+      "queryEncoding": "utf-8",
+      "method": "GET",
+      "body": null,
+      "headers": [],
+      "decode": "utf-8",
+      "cache": "network-only",
+      "accept": "text/html,application/xhtml+xml",
+      "referrer": {
+        "origin": "https://www.esjzone.one",
+        "path": [],
+        "query": [],
+        "queryEncoding": "utf-8"
+      },
+      "redirects": []
+    }
+  },
+  "history": {
+    "version": 1,
+    "read": {
+      "origin": "https://www.esjzone.one",
+      "path": [
+        {
+          "kind": "literal",
+          "value": "my"
+        },
+        {
+          "kind": "literal",
+          "value": "view"
+        }
+      ],
+      "query": [],
+      "queryEncoding": "utf-8",
+      "method": "GET",
+      "body": null,
+      "headers": [],
+      "decode": "utf-8",
+      "cache": "network-only",
+      "accept": "text/html,application/xhtml+xml",
+      "referrer": {
+        "origin": "https://www.esjzone.one",
+        "path": [],
+        "query": [],
+        "queryEncoding": "utf-8"
+      },
+      "redirects": []
+    }
+  },
+  "favorites": {
+    "version": 1,
+    "topology": "flat",
+    "nativeRouting": {
+      "version": 1
+    },
+    "writeIdentity": {
+      "version": 1,
+      "mode": "credential-bound"
+    },
+    "read": {
+      "origin": "https://www.esjzone.one",
+      "path": [
+        {
+          "kind": "literal",
+          "value": "my"
+        },
+        {
+          "kind": "literal",
+          "value": "favorite"
+        },
+        {
+          "kind": "literal",
+          "value": "udate"
+        },
+        {
+          "kind": "binding",
+          "name": "page",
+          "type": "positiveInteger"
+        }
+      ],
+      "query": [],
+      "queryEncoding": "utf-8",
+      "method": "GET",
+      "body": null,
+      "headers": [],
+      "decode": "utf-8",
+      "cache": "network-only",
+      "accept": "text/html,application/xhtml+xml",
+      "referrer": {
+        "origin": "https://www.esjzone.one",
+        "path": [],
+        "query": [],
+        "queryEncoding": "utf-8"
+      },
+      "redirects": []
+    },
+    "add": {
+      "stateRead": {
+        "origin": "https://www.esjzone.one",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "my"
+          },
+          {
+            "kind": "literal",
+            "value": "favorite"
+          },
+          {
+            "kind": "literal",
+            "value": "udate"
+          },
+          {
+            "kind": "binding",
+            "name": "page",
+            "type": "positiveInteger"
+          }
+        ],
+        "query": [],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "text/html,application/xhtml+xml",
+        "referrer": {
+          "origin": "https://www.esjzone.one",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "verifyRead": {
+        "origin": "https://www.esjzone.one",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "my"
+          },
+          {
+            "kind": "literal",
+            "value": "favorite"
+          },
+          {
+            "kind": "literal",
+            "value": "udate"
+          },
+          {
+            "kind": "binding",
+            "name": "page",
+            "type": "positiveInteger"
+          }
+        ],
+        "query": [],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "text/html,application/xhtml+xml",
+        "referrer": {
+          "origin": "https://www.esjzone.one",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "preflight": {
+        "request": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "detail"
+            },
+            {
+              "kind": "binding",
+              "name": "bookId",
+              "type": "id"
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "POST",
+          "body": {
+            "encoding": "multipart-utf8",
+            "fields": [
+              {
+                "name": "plxf",
+                "value": {
+                  "kind": "literal",
+                  "value": "getAuthToken"
+                }
+              }
+            ]
+          },
+          "headers": [],
+          "decode": "utf-8",
+          "cache": "network-only",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "nonMutating": true
+      },
+      "mutate": {
+        "origin": "https://www.esjzone.one",
+        "method": "POST"
+      },
+      "maxMutations": 1
+    },
+    "remove": {
+      "stateRead": {
+        "origin": "https://www.esjzone.one",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "my"
+          },
+          {
+            "kind": "literal",
+            "value": "favorite"
+          },
+          {
+            "kind": "literal",
+            "value": "udate"
+          },
+          {
+            "kind": "binding",
+            "name": "page",
+            "type": "positiveInteger"
+          }
+        ],
+        "query": [],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "text/html,application/xhtml+xml",
+        "referrer": {
+          "origin": "https://www.esjzone.one",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "verifyRead": {
+        "origin": "https://www.esjzone.one",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "my"
+          },
+          {
+            "kind": "literal",
+            "value": "favorite"
+          },
+          {
+            "kind": "literal",
+            "value": "udate"
+          },
+          {
+            "kind": "binding",
+            "name": "page",
+            "type": "positiveInteger"
+          }
+        ],
+        "query": [],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "text/html,application/xhtml+xml",
+        "referrer": {
+          "origin": "https://www.esjzone.one",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "preflight": {
+        "request": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "detail"
+            },
+            {
+              "kind": "binding",
+              "name": "bookId",
+              "type": "id"
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "POST",
+          "body": {
+            "encoding": "multipart-utf8",
+            "fields": [
+              {
+                "name": "plxf",
+                "value": {
+                  "kind": "literal",
+                  "value": "getAuthToken"
+                }
+              }
+            ]
+          },
+          "headers": [],
+          "decode": "utf-8",
+          "cache": "network-only",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "nonMutating": true
+      },
+      "mutate": {
+        "origin": "https://www.esjzone.one",
+        "method": "POST"
+      },
+      "maxMutations": 1
+    }
+  },
+  "forum": null,
+  "nativeReads": {
+    "version": 1,
+    "routes": [
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "list-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "all",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u7570\u4e16\u754c"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-0",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u8f49\u751f"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-1",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u5947\u5e7b"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-2",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u5192\u96aa"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-3",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u6200\u611b"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-4",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u9b54\u6cd5"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-5",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u65e5\u8f15"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-6",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u539f\u5275"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-7",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "R15"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-8",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "R18"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-9",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u767e\u5408"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-10",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "TS"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-11",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u6230\u9b25"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-12",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u6821\u5712"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-13",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u559c\u5287"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "tag",
+            "value": "tag-14",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "detail.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "detail"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "bookId",
+                  "type": "id"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "directory.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "detail"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "bookId",
+                  "type": "id"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "update.check",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "detail"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "bookId",
+                  "type": "id"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "chapter.read",
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "method": "GET",
+          "decode": "auto",
+          "cache": "network-only"
+        },
+        "filters": []
+      },
+      {
+        "operation": "chapter.read",
+        "read": {
+          "origin": "https://www.wenku8.net",
+          "method": "GET",
+          "decode": "gb18030",
+          "cache": "network-only"
+        },
+        "filters": []
+      },
+      {
+        "operation": "chapter.read",
+        "read": {
+          "origin": "https://wenku8.net",
+          "method": "GET",
+          "decode": "gb18030",
+          "cache": "network-only"
+        },
+        "filters": []
+      },
+      {
+        "operation": "chapter.read",
+        "read": {
+          "origin": "https://www.wenku8.cc",
+          "method": "GET",
+          "decode": "gb18030",
+          "cache": "network-only"
+        },
+        "filters": []
+      },
+      {
+        "operation": "chapter.read",
+        "read": {
+          "origin": "https://wenku8.cc",
+          "method": "GET",
+          "decode": "gb18030",
+          "cache": "network-only"
+        },
+        "filters": []
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u7570\u4e16\u754c",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u7570\u4e16\u754c"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u8f49\u751f",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u8f49\u751f"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u5947\u5e7b",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u5947\u5e7b"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u5192\u96aa",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u5192\u96aa"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u6200\u611b",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u6200\u611b"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u9b54\u6cd5",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u9b54\u6cd5"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u65e5\u8f15",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u65e5\u8f15"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u539f\u5275",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u539f\u5275"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "R15",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "R15"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "R18",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "R18"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u767e\u5408",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u767e\u5408"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "TS",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "TS"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u6230\u9b25",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u6230\u9b25"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u6821\u5712",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u6821\u5712"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      },
+      {
+        "operation": "search.read",
+        "searchKinds": [
+          "keyword",
+          "tag"
+        ],
+        "searchValue": "\u559c\u5287",
+        "filters": [],
+        "read": {
+          "origin": "https://www.esjzone.one",
+          "path": [
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "literal",
+                  "value": "tags-"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "category",
+                  "defaultValue": "2"
+                },
+                {
+                  "kind": "filterValue",
+                  "id": "sort",
+                  "defaultValue": "1"
+                }
+              ]
+            },
+            {
+              "kind": "literal",
+              "value": "\u559c\u5287"
+            },
+            {
+              "kind": "template",
+              "parts": [
+                {
+                  "kind": "binding",
+                  "name": "page",
+                  "type": "positiveInteger"
+                },
+                {
+                  "kind": "literal",
+                  "value": ".html"
+                }
+              ]
+            }
+          ],
+          "query": [],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://www.esjzone.one",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        }
+      }
+    ]
+  },
+  "revision": 2
+}

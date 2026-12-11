@@ -4,9 +4,25 @@
 # Tsuyomi Extensions
 
 Standalone TypeScript ES-module source extensions, deterministic signed `.hxp`
-packaging, and offline signed catalog generation for Tsuyomi. The current Wenku8
-source ID remains `org.tsuyomi.wenku8` with Host API compatibility
-`[1.2.0, 2.0.0)`.
+packaging, and offline signed catalog generation for Tsuyomi.
+
+| Source | Package | Host API compatibility |
+|---|---|---|
+| Wenku8 | `org.tsuyomi.wenku8` `0.2.39` | `[1.2.0, 2.0.0)` |
+| ESJZone | `org.tsuyomi.esjzone` `0.1.2` | `[1.4.0, 2.0.0)` |
+| Yamibo | `org.tsuyomi.yamibo` `0.1.2` | `[1.6.0, 2.0.0)` |
+
+ESJZone and Yamibo include their maintained search, Home/account/favorites,
+Detail/reading and native companion-policy implementations. Yamibo negotiates
+forum V3 physical order and chapter-boundary evidence. The compatible host
+contract is pinned to `Xfire233/Tsuyomi` commit
+`0ba4c96f00a584ffc1ff763a1e548a6999010eb9` (Android `0.8.0-beta.2`).
+Offline source/package tests do not establish current-site or exact-host-pair
+acceptance. See [the source scope and limits](docs/ESJZONE_YAMIBO_PLAN.md).
+
+These two releases use the existing official publisher. A differently signed
+local development package must use the host's explicit publisher-transfer
+confirmation; publication neither transfers trust silently nor installs a package.
 
 Extensions receive only platform-neutral Host APIs: constrained HTTP, encoding,
 source-scoped cookies, controlled Web login, and isolated storage. They cannot

@@ -127,7 +127,7 @@ export const parseJsonWithUniqueKeys = (input, label = 'JSON') => {
     if (character === '{') {
       offset += 1;
       whitespace();
-      const result = Object.create(null);
+      const result = {};
       if (input[offset] === '}') {
         offset += 1;
         return result;
@@ -139,7 +139,10 @@ export const parseJsonWithUniqueKeys = (input, label = 'JSON') => {
         if (Object.hasOwn(result, key)) fail(`${label} has duplicate key ${JSON.stringify(key)}`, offset);
         whitespace();
         expect(':');
-        result[key] = value();
+        // Define an own property without invoking Object.prototype's legacy setter.
+        Object.defineProperty(result, key, {
+          value: value(), enumerable: true, writable: true, configurable: true,
+        });
         whitespace();
         if (input[offset] === '}') {
           offset += 1;

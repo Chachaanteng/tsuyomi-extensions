@@ -1,0 +1,1200 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "org.tsuyomi.yamibo",
+  "recognizedBookUrls": {
+    "version": 1,
+    "routes": [
+      {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "bookId",
+            "prefix": "thread-",
+            "suffix": "-1-1.html"
+          }
+        ],
+        "query": []
+      },
+      {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "forum.php"
+          }
+        ],
+        "query": [
+          {
+            "name": "mod",
+            "value": {
+              "kind": "literal",
+              "value": "viewthread"
+            }
+          },
+          {
+            "name": "tid",
+            "value": {
+              "kind": "bookId"
+            }
+          }
+        ]
+      },
+      {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "forum.php"
+          }
+        ],
+        "query": [
+          {
+            "name": "mod",
+            "value": {
+              "kind": "literal",
+              "value": "viewthread"
+            }
+          },
+          {
+            "name": "tid",
+            "value": {
+              "kind": "bookId"
+            }
+          },
+          {
+            "name": "mobile",
+            "value": {
+              "kind": "literal",
+              "value": "2"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "home": {
+    "version": 2
+  },
+  "account": {
+    "version": 1,
+    "read": {
+      "origin": "https://bbs.yamibo.com",
+      "path": [
+        {
+          "kind": "literal",
+          "value": "api"
+        },
+        {
+          "kind": "literal",
+          "value": "mobile"
+        },
+        {
+          "kind": "literal",
+          "value": "index.php"
+        }
+      ],
+      "query": [
+        {
+          "name": "module",
+          "value": {
+            "kind": "literal",
+            "value": "profile"
+          },
+          "presence": "required"
+        },
+        {
+          "name": "version",
+          "value": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "presence": "required"
+        }
+      ],
+      "queryEncoding": "utf-8",
+      "method": "GET",
+      "body": null,
+      "headers": [],
+      "decode": "utf-8",
+      "cache": "network-only",
+      "accept": "application/json",
+      "referrer": {
+        "origin": "https://bbs.yamibo.com",
+        "path": [],
+        "query": [],
+        "queryEncoding": "utf-8"
+      },
+      "redirects": []
+    }
+  },
+  "history": null,
+  "favorites": {
+    "version": 1,
+    "topology": "flat",
+    "read": {
+      "origin": "https://bbs.yamibo.com",
+      "path": [
+        {
+          "kind": "literal",
+          "value": "api"
+        },
+        {
+          "kind": "literal",
+          "value": "mobile"
+        },
+        {
+          "kind": "literal",
+          "value": "index.php"
+        }
+      ],
+      "query": [
+        {
+          "name": "module",
+          "value": {
+            "kind": "literal",
+            "value": "myfavthread"
+          },
+          "presence": "required"
+        },
+        {
+          "name": "version",
+          "value": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "presence": "required"
+        },
+        {
+          "name": "page",
+          "value": {
+            "kind": "binding",
+            "name": "page",
+            "type": "positiveInteger"
+          },
+          "presence": "required"
+        }
+      ],
+      "queryEncoding": "utf-8",
+      "method": "GET",
+      "body": null,
+      "headers": [],
+      "decode": "utf-8",
+      "cache": "network-only",
+      "accept": "application/json",
+      "referrer": {
+        "origin": "https://bbs.yamibo.com",
+        "path": [],
+        "query": [],
+        "queryEncoding": "utf-8"
+      },
+      "redirects": []
+    },
+    "add": {
+      "stateRead": {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "api"
+          },
+          {
+            "kind": "literal",
+            "value": "mobile"
+          },
+          {
+            "kind": "literal",
+            "value": "index.php"
+          }
+        ],
+        "query": [
+          {
+            "name": "module",
+            "value": {
+              "kind": "literal",
+              "value": "myfavthread"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "version",
+            "value": {
+              "kind": "literal",
+              "value": "1"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "page",
+            "value": {
+              "kind": "binding",
+              "name": "page",
+              "type": "positiveInteger"
+            },
+            "presence": "required"
+          }
+        ],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "application/json",
+        "referrer": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "verifyRead": {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "api"
+          },
+          {
+            "kind": "literal",
+            "value": "mobile"
+          },
+          {
+            "kind": "literal",
+            "value": "index.php"
+          }
+        ],
+        "query": [
+          {
+            "name": "module",
+            "value": {
+              "kind": "literal",
+              "value": "myfavthread"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "version",
+            "value": {
+              "kind": "literal",
+              "value": "1"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "page",
+            "value": {
+              "kind": "binding",
+              "name": "page",
+              "type": "positiveInteger"
+            },
+            "presence": "required"
+          }
+        ],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "application/json",
+        "referrer": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "preflight": {
+        "request": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "myfavthread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "utf-8",
+          "cache": "network-only",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "nonMutating": true
+      },
+      "mutate": {
+        "origin": "https://bbs.yamibo.com",
+        "method": "POST"
+      },
+      "maxMutations": 1
+    },
+    "remove": {
+      "stateRead": {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "api"
+          },
+          {
+            "kind": "literal",
+            "value": "mobile"
+          },
+          {
+            "kind": "literal",
+            "value": "index.php"
+          }
+        ],
+        "query": [
+          {
+            "name": "module",
+            "value": {
+              "kind": "literal",
+              "value": "myfavthread"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "version",
+            "value": {
+              "kind": "literal",
+              "value": "1"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "page",
+            "value": {
+              "kind": "binding",
+              "name": "page",
+              "type": "positiveInteger"
+            },
+            "presence": "required"
+          }
+        ],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "application/json",
+        "referrer": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "verifyRead": {
+        "origin": "https://bbs.yamibo.com",
+        "path": [
+          {
+            "kind": "literal",
+            "value": "api"
+          },
+          {
+            "kind": "literal",
+            "value": "mobile"
+          },
+          {
+            "kind": "literal",
+            "value": "index.php"
+          }
+        ],
+        "query": [
+          {
+            "name": "module",
+            "value": {
+              "kind": "literal",
+              "value": "myfavthread"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "version",
+            "value": {
+              "kind": "literal",
+              "value": "1"
+            },
+            "presence": "required"
+          },
+          {
+            "name": "page",
+            "value": {
+              "kind": "binding",
+              "name": "page",
+              "type": "positiveInteger"
+            },
+            "presence": "required"
+          }
+        ],
+        "queryEncoding": "utf-8",
+        "method": "GET",
+        "body": null,
+        "headers": [],
+        "decode": "utf-8",
+        "cache": "network-only",
+        "accept": "application/json",
+        "referrer": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [],
+          "query": [],
+          "queryEncoding": "utf-8"
+        },
+        "redirects": []
+      },
+      "preflight": {
+        "request": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "myfavthread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "utf-8",
+          "cache": "network-only",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "nonMutating": true
+      },
+      "mutate": {
+        "origin": "https://bbs.yamibo.com",
+        "method": "POST"
+      },
+      "maxMutations": 1
+    },
+    "nativeRouting": {
+      "version": 1
+    }
+  },
+  "forum": {
+    "version": 1,
+    "modes": [
+      "owner",
+      "replies"
+    ],
+    "navigationVersion": 1,
+    "pageVersion": 3,
+    "ownerCatalogueCandidates": true,
+    "limits": {
+      "maxCandidates": 4096,
+      "maxDistinctPagesPerBuild": 256,
+      "maxPhysicalPagesPerSpan": 128,
+      "maxPostsPerOperation": 2000,
+      "maxNormalizedBytesPerOperation": 16777216,
+      "deadlineMs": 120000
+    }
+  },
+  "nativeReads": {
+    "version": 1,
+    "routes": [
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "forumdisplay"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "fid",
+              "value": {
+                "kind": "filterValue",
+                "id": "board",
+                "defaultValue": "49"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "binding",
+                "name": "page",
+                "type": "positiveInteger"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "4"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "application/json",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": [
+          {
+            "id": "type",
+            "value": "all",
+            "defaultValue": "all"
+          }
+        ]
+      },
+      {
+        "operation": "home.read",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "forumdisplay"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "fid",
+              "value": {
+                "kind": "filterValue",
+                "id": "board",
+                "defaultValue": "49"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "binding",
+                "name": "page",
+                "type": "positiveInteger"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "filter",
+              "value": {
+                "kind": "literal",
+                "value": "typeid"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "typeid",
+              "value": {
+                "kind": "filterValue",
+                "id": "type",
+                "defaultValue": "all"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "4"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "application/json",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "detail.read",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "viewthread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "tid",
+              "value": {
+                "kind": "binding",
+                "name": "bookId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "application/json",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "directory.read",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "viewthread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "tid",
+              "value": {
+                "kind": "binding",
+                "name": "bookId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "application/json",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "chapter.read",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "method": "GET",
+          "decode": "auto",
+          "cache": "network-only"
+        },
+        "filters": []
+      },
+      {
+        "operation": "forum.page",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "viewthread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "tid",
+              "value": {
+                "kind": "binding",
+                "name": "threadId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "binding",
+                "name": "page",
+                "type": "positiveInteger"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "application/json",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "forum.boundary",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "api"
+            },
+            {
+              "kind": "literal",
+              "value": "mobile"
+            },
+            {
+              "kind": "literal",
+              "value": "index.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "module",
+              "value": {
+                "kind": "literal",
+                "value": "viewthread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "tid",
+              "value": {
+                "kind": "binding",
+                "name": "threadId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "binding",
+                "name": "page",
+                "type": "positiveInteger"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "authorid",
+              "value": {
+                "kind": "binding",
+                "name": "ownerId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "version",
+              "value": {
+                "kind": "literal",
+                "value": "1"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "application/json",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "forum.resolve",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "forum.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "mod",
+              "value": {
+                "kind": "literal",
+                "value": "redirect"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "goto",
+              "value": {
+                "kind": "literal",
+                "value": "findpost"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "ptid",
+              "value": {
+                "kind": "binding",
+                "name": "threadId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "pid",
+              "value": {
+                "kind": "binding",
+                "name": "pid",
+                "type": "id"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      },
+      {
+        "operation": "search.author",
+        "read": {
+          "origin": "https://bbs.yamibo.com",
+          "path": [
+            {
+              "kind": "literal",
+              "value": "home.php"
+            }
+          ],
+          "query": [
+            {
+              "name": "mod",
+              "value": {
+                "kind": "literal",
+                "value": "space"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "uid",
+              "value": {
+                "kind": "binding",
+                "name": "authorId",
+                "type": "id"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "do",
+              "value": {
+                "kind": "literal",
+                "value": "thread"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "view",
+              "value": {
+                "kind": "literal",
+                "value": "me"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "from",
+              "value": {
+                "kind": "literal",
+                "value": "space"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "mobile",
+              "value": {
+                "kind": "literal",
+                "value": "2"
+              },
+              "presence": "required"
+            },
+            {
+              "name": "page",
+              "value": {
+                "kind": "binding",
+                "name": "page",
+                "type": "positiveInteger"
+              },
+              "presence": "required"
+            }
+          ],
+          "queryEncoding": "utf-8",
+          "method": "GET",
+          "body": null,
+          "headers": [],
+          "decode": "auto",
+          "cache": "network-only",
+          "accept": "text/html,application/xhtml+xml",
+          "referrer": {
+            "origin": "https://bbs.yamibo.com",
+            "path": [],
+            "query": [],
+            "queryEncoding": "utf-8"
+          },
+          "redirects": []
+        },
+        "filters": []
+      }
+    ]
+  },
+  "revision": 2
+}

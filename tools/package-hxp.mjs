@@ -18,6 +18,7 @@ import {
   sha256,
   zipStore,
 } from './repository-format.mjs';
+import { validateSourcePolicyAssets } from './source-policy.mjs';
 
 const FIXTURE_PUBLIC_KEY_BASE64 = 'ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=';
 const MAX_PACKAGE_BYTES = 16 * 1024 * 1024;
@@ -192,12 +193,18 @@ const assertCapabilitySemantics = (capabilities) => {
   if (!capabilities.webLogin.enabled && webLoginOrigins.size !== 0 || [...webLoginOrigins].some((origin) => !networkOrigins.has(origin))) fail('webLogin violates the network capability policy');
   if (Object.hasOwn(capabilities, 'updateCheck')) {
     const update = capabilities.updateCheck;
-    assertExactKeys(update, ['version', 'origin', 'method', 'path', 'parameters', ...(Object.hasOwn(update, 'referrerPath') ? ['referrerPath'] : [])], 'capabilities.updateCheck');
-    const origin = assertPolicyOrigin(update.origin, 'capabilities.updateCheck.origin');
-    if (update.version !== 2 || update.method !== 'GET' || !networkOrigins.has(origin)) fail('updateCheck violates the network capability policy');
-    assertRequestPath(update.path, 'capabilities.updateCheck.path');
-    if (Object.hasOwn(update, 'referrerPath')) assertRequestPath(update.referrerPath, 'capabilities.updateCheck.referrerPath');
-    parseParameters(update.parameters, 'capabilities.updateCheck.parameters', 'update', 'update');
+    if (Object.hasOwn(update, 'nativeRouting')) {
+      assertExactKeys(update, ['version', 'nativeRouting'], 'capabilities.updateCheck');
+      assertExactKeys(update.nativeRouting, ['version'], 'capabilities.updateCheck.nativeRouting');
+      if (update.version !== 2 || update.nativeRouting.version !== 1) fail('updateCheck violates the network capability policy');
+    } else {
+      assertExactKeys(update, ['version', 'origin', 'method', 'path', 'parameters', ...(Object.hasOwn(update, 'referrerPath') ? ['referrerPath'] : [])], 'capabilities.updateCheck');
+      const origin = assertPolicyOrigin(update.origin, 'capabilities.updateCheck.origin');
+      if (update.version !== 2 || update.method !== 'GET' || !networkOrigins.has(origin)) fail('updateCheck violates the network capability policy');
+      assertRequestPath(update.path, 'capabilities.updateCheck.path');
+      if (Object.hasOwn(update, 'referrerPath')) assertRequestPath(update.referrerPath, 'capabilities.updateCheck.referrerPath');
+      parseParameters(update.parameters, 'capabilities.updateCheck.parameters', 'update', 'update');
+    }
   }
   const remote = capabilities.remoteLibrary;
   const writes = new Set(remote.writeOperations);
@@ -306,6 +313,7 @@ if (iconPath !== null) {
   if (!iconBytes) fail(`HXP display.icon ${iconPath} is not supplied by --file`);
   if (iconBytes.length === 0 || iconBytes.length > 16 * 1024) fail(`HXP display.icon ${iconPath} must be 1..16384 bytes`);
 }
+validateSourcePolicyAssets(template, fileEntries);
 
 const privateKey = unsignedLocal ? null : readEd25519PrivateKey(await readRequired(options['--private-key'], 'private key'));
 if (privateKey && ed25519PublicKeyBytes(privateKey).toString('base64') === FIXTURE_PUBLIC_KEY_BASE64) {

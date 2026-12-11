@@ -22,6 +22,7 @@ import {
   readEd25519PrivateKey,
   sha256,
 } from './repository-format.mjs';
+import { validateSourcePolicyAssets } from './source-policy.mjs';
 
 const execFile = promisify(execFileCallback);
 const toolsDirectory = dirname(fileURLToPath(import.meta.url));
@@ -277,6 +278,7 @@ const validateBundlePackage = (candidate, index) => {
   }
   if (files.length === 0 || files.length + 2 > 256) fail(`${label}.files must contain 1..254 HXP files`);
   if (!files.some((file) => file.archivePath === manifest.entry)) fail(`${label}.files must contain the manifest entry`);
+  validateSourcePolicyAssets(manifest, new Map(files.map(({ archivePath, bytes }) => [archivePath, bytes])));
   const result = {
     manifest: { ...manifest, signing: { ...manifest.signing } },
     language: candidate.language,

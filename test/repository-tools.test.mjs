@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { canonicalize, ed25519PublicKeyBytes, sha256 } from '../tools/repository-format.mjs';
+import { canonicalize, ed25519PublicKeyBytes, parseJsonWithUniqueKeys, sha256 } from '../tools/repository-format.mjs';
 
 const execFile = promisify(execFileCallback);
 const packager = new URL('../tools/package-hxp.mjs', import.meta.url);
@@ -55,6 +55,32 @@ const validManifestTemplate = () => ({
   },
   resourceLimits: { maxExecutionWallTimeMs: 100, maxMemoryBytes: 1048576 },
   update: { channel: 'stable' },
+});
+
+test('strict JSON parser preserves native objects and treats prototype keys as own data', () => {
+  const text = '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":null,"items":[{"id":"first"},{"id":"second"}],"empty":{}}';
+  const parsed = parseJsonWithUniqueKeys(text);
+  assert.deepEqual(parsed, JSON.parse(text));
+  assert.equal(Object.getPrototypeOf(parsed), Object.prototype);
+  assert.equal(Object.getPrototypeOf(parsed.items[0]), Object.prototype);
+  assert.equal(Object.getPrototypeOf(parsed.empty), Object.prototype);
+  assert.equal(Object.hasOwn(parsed, '__proto__'), true);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(parsed, '__proto__'), {
+    value: { polluted: true }, enumerable: true, writable: true, configurable: true,
+  });
+  assert.equal(Object.hasOwn(Object.prototype, 'polluted'), false);
+  assert.equal(parsed.polluted, undefined);
+  assert.equal(canonicalize(parsed), canonicalize(JSON.parse(text)));
+});
+
+test('strict JSON parser rejects duplicate decoded keys including prototype names', () => {
+  for (const text of [
+    '{"id":1,"id":2}',
+    '{"id":1,"\\u0069d":2}',
+    '{"__proto__":{},"__proto__":{}}',
+    '{"constructor":1,"constructor":2}',
+    '{"items":[{"prototype":1,"prototype":2}]}',
+  ]) assert.throws(() => parseJsonWithUniqueKeys(text), /duplicate key/);
 });
 
 
