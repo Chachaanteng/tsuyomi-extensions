@@ -27,11 +27,13 @@ const fixtureRoot = async () => {
   const root = await mkdtemp(join(tmpdir(), 'tsuyomi-release-input-'));
   const sources = JSON.parse(await readFile(sourceConfigUrl, 'utf8'));
   const compiledPath = join(root, 'dist/modules/wenku8/index.mjs');
-  await mkdir(dirname(compiledPath), { recursive: true });
-  await writeFile(compiledPath, 'export default { source: "test" };\n');
-  const iconPath = join(root, 'src/wenku8/assets/icon.svg');
-  await mkdir(dirname(iconPath), { recursive: true });
-  await writeFile(iconPath, await readFile(join(projectRoot, 'src/wenku8/assets/icon.svg')));
+  for (const source of sources.packages) for (const sourcePath of Object.values(source.files)) {
+    const path = join(root, sourcePath);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, sourcePath.endsWith('.mjs')
+      ? 'export default { source: "test" };\n'
+      : await readFile(join(projectRoot, sourcePath)));
+  }
   await mkdir(join(root, 'release'), { recursive: true });
   return { root, sources, compiledPath };
 };

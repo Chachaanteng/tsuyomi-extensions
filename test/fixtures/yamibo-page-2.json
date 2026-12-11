@@ -1,0 +1,14 @@
+{
+  "fixtureNotice": "SPDX-FileCopyrightText: 2026 Tsuyomi Contributors; SPDX-License-Identifier: AGPL-3.0-only. Entirely synthetic public-behavior fixture; no copied chapter or private account data.",
+  "Variables": {
+    "page": "2",
+    "ppp": "3",
+    "totalpage": "2",
+    "thread": { "tid": "86420", "authorid": "2468", "author": "Fixture owner", "subject": "[原创] Synthetic physical thread", "replies": "5", "views": "42", "lastpost": "1791720000" },
+    "postlist": [
+      { "pid": "9004", "authorid": "2468", "author": "Fixture owner", "number": "4", "dateline": "1791720000", "message": "<p>Second-page beginning.</p><img data-original='//bbs.yamibo.com/data/attachment/forum/page-two.png' src='static/image/common/loading.gif' alt='Illustration' width='900' height='700'><p>Second-page ending.</p>" },
+      { "pid": "9005", "authorid": "9753", "author": "Fixture reader", "dateline": "1791720060", "message": "<blockquote><a href='#pid9004'>Explicit reply</a><p>Quoted second-page paragraph.</p><img src='data/attachment/forum/quoted.png' width='900' height='700'></blockquote><p>Reply after quote.</p>" },
+      { "pid": "9006", "authorid": "2468", "author": "Fixture owner", "number": "9", "dateline": "1791720120", "message": "<p>Final owner post, with a source floor gap.</p><img src='static/image/smiley/default/flower.gif' smilieid='1'><script>not chapter text</script><div class='sign'>Not a reading anchor.</div>" }
+    ]
+  }
+}

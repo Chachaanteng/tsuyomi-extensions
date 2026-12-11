@@ -1,0 +1,48 @@
+{
+  "fixtureNotice": "SPDX-FileCopyrightText: 2026 Tsuyomi Contributors; SPDX-License-Identifier: AGPL-3.0-only. Sanitized synthetic values exercising maintained forumdisplay API version 4 Home grammar and existing version 1 account/favorites grammar pinned to Hikari 928d16789ad12908a8a583ae7dc634570d8f49d7, not a live website or account capture.",
+  "board49": {
+    "Variables": {
+      "page": "1", "tpp": "2", "forum": { "fid": "49", "name": "文学区", "threads": "3" },
+      "threadtypes": { "types": { "7": "原创", "9": "讨论" } },
+      "forum_threadlist": [
+        { "tid": "86420", "fid": "49", "subject": "[原创] Controlled thread", "author": "Fixture owner", "authorid": "2468", "typeid": "7", "replies": "5", "views": "42", "lastpost": "2026-10-11 20:00", "dblastpost": "1791720000", "displayorder": "1", "digest": "2" },
+        { "tid": "86421", "fid": "49", "subject": "Controlled discussion", "author": "Fixture reader", "authorid": "9753", "typeid": "9", "replies": "0", "views": "0", "lastpost": "yesterday", "displayorder": "0", "digest": "0" }
+      ]
+    }
+  },
+  "board49page2": {
+    "Variables": {
+      "page": "2", "tpp": "2", "forum": { "fid": "49", "name": "文学区", "threads": "3" },
+      "threadtypes": { "types": { "7": "原创", "9": "讨论" } },
+      "forum_threadlist": [
+        { "tid": "86422", "subject": "Controlled final thread", "typeid": "0", "lastpost": "0", "displayorder": "0", "digest": "0" }
+      ]
+    }
+  },
+  "board55": {
+    "Variables": {
+      "page": "1", "tpp": "20", "forum": { "fid": "55", "name": "轻小说译文区", "threads": "1" },
+      "threadtypes": { "types": { "12": "译文" } },
+      "forum_threadlist": [
+        { "tid": "86423", "subject": "Controlled translation", "author": "Fixture translator", "authorid": "3579", "typeid": "12", "replies": "1", "views": "11", "lastpost": "2026-10-10 20:00", "dblastpost": "1791633600", "displayorder": "0", "digest": "0" }
+      ]
+    }
+  },
+  "board60": {
+    "Variables": {
+      "page": "1", "tpp": "20", "forum": { "fid": "60", "name": "TXT小说区", "threads": "0" },
+      "threadtypes": { "types": { "18": "TXT" } }, "forum_threadlist": []
+    }
+  },
+  "account": { "Variables": { "member_uid": "2468", "member_username": "Fixture account" } },
+  "anonymous": { "Variables": { "member_uid": "0", "member_username": "" } },
+  "favorites": {
+    "Variables": {
+      "member_uid": "2468", "member_username": "Fixture account", "count": "2", "perpage": "20",
+      "list": [
+        { "id": "86420", "title": "Controlled favorite", "favid": "7001", "uid": "2468", "lastpost": "1791720000" },
+        { "tid": "86423", "subject": "Controlled translation", "favId": "7002", "uid": "2468" }
+      ]
+    }
+  }
+}

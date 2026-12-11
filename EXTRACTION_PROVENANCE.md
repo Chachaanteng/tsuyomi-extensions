@@ -52,3 +52,13 @@ second per-release approval; catalog renewal is automatic. Corresponding
 source is bound to the exact released commit and retains both current AGPL
 and historical Apache notices. Workflow implementation alone is not evidence
 that any signed catalog, catalog branch or formal HXP release is live.
+
+## ESJZone and Yamibo release inputs
+
+The maintained ESJZone/Yamibo adapters were independently implemented against the Tsuyomi Host API. URL/query behavior and HTML surface names were consulted read-only in Hikari Novel Plus revision `928d16789ad12908a8a583ae7dc634570d8f49d7`; Yamibo catalogue/cover behavior also references 300X revision `c30cd1de183a608b4dd9121dfe15acae31438a15`. These are behavior references, not copied implementation, architecture or private response data. Fixtures contain synthetic metadata and opaque synthetic IDs/tokens. Historical and current-site observations remain distinct from release compatibility evidence.
+
+`schemas/source-policy-v1.schema.json` is the verbatim Apache-2.0 protocol snapshot at `Xfire233/Tsuyomi` commit `0ba4c96f00a584ffc1ff763a1e548a6999010eb9`, path `tsuyomi-protocol/schemas/source-policy-v1.schema.json`, SHA-256 `acabf4e1edf0315cdd03966951af1e85bdc89b82ef24beea237de1f4e7952b93`. It covers revision-2 source-owned interpretation and Host API 1.4 through ordered forum V3 at 1.6. Source policies under `src/{esjzone,yamibo}/assets/` are independently authored authenticated data, not copied protocol fixtures.
+
+The optional ESJZone/Yamibo monochrome icons are normalized from `hikari_novel_flutter` commit `7e3c25ff93e4eae5d7231ea1bc09af172b512a24` under MIT, Copyright 2026 15dd. `THIRD_PARTY_NOTICES.md`, `REUSE.toml` and `LICENSES/MIT.txt` retain that attribution. No separate site-emblem/trademark attribution was supplied by that upstream snapshot; the maintainer accepted these assets on 2026-12-10.
+
+Official 0.1.2 publication follows protected-main review/CI, fixed-tool signing and authenticated release/catalog verification. It is not fresh live-site, exact-host-pair or device acceptance. Existing Wenku8 0.2.39 inputs and its immutable publication remain unchanged.

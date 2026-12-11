@@ -16,6 +16,7 @@ import {
   parseJsonWithUniqueKeys,
   sha256,
 } from './repository-format.mjs';
+import { validateSourcePolicyAssets } from './source-policy.mjs';
 
 const MAX_PACKAGES = 512;
 const MAX_REGULAR_FILES = 254;
@@ -160,6 +161,7 @@ const preparePackage = async (source, index, root) => {
   const license = assertCodePointString(source.license, `${label}.license`, { min: 1, max: 128 });
 
   const files = Object.create(null);
+  const policyFiles = new Map();
   let contentBytes = 0;
   let archiveBytes = 22 + 76 + 2 * Buffer.byteLength('manifest.json', 'utf8') + manifestBytes.length + 76 + 2 * Buffer.byteLength('signature.ed25519', 'utf8') + 64;
   for (const [archivePath, sourcePath] of mappings) {
@@ -173,7 +175,9 @@ const preparePackage = async (source, index, root) => {
     archiveBytes += 76 + 2 * Buffer.byteLength(archivePath, 'utf8') + bytes.length;
     if (archiveBytes > MAX_PACKAGE_BYTES) fail(`${label}.files cannot fit within the ${MAX_PACKAGE_BYTES}-byte HXP package limit`);
     files[archivePath] = bytes.toString('base64');
+    policyFiles.set(archivePath, bytes);
   }
+  validateSourcePolicyAssets(manifest, policyFiles);
 
   const result = { manifest, language, license, files };
   if (Object.hasOwn(source, 'legacyMigration')) result.legacyMigration = validateLegacyMigration(source.legacyMigration, `${label}.legacyMigration`);

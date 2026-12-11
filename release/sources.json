@@ -160,6 +160,158 @@
         "fromPublisherFingerprint": "65b60673d6ed884bf01c2c222d82ada0740f29ac3355d6a925c81f17f47a27b8",
         "fromPackageSha256": "36db147337636ddc1b5bb00a979e42bb82e97f419ab374c6a5cb62ce852d6af6"
       }
+    },
+    {
+      "manifest": {
+        "format": "tsuyomi-hxp",
+        "manifestVersion": 1,
+        "id": "org.tsuyomi.esjzone",
+        "version": "0.1.2",
+        "display": {
+          "name": "ESJZone",
+          "summary": "ESJZone 聚合搜索、作品目录与章节阅读来源",
+          "homepage": "https://www.esjzone.one",
+          "icon": "assets/icon.svg"
+        },
+        "hostApi": {
+          "minInclusive": "1.4.0",
+          "maxExclusive": "2.0.0"
+        },
+        "entry": "index.mjs",
+        "signing": {
+          "algorithm": "Ed25519",
+          "keyId": "configured-publisher-v1",
+          "signatureFile": "signature.ed25519"
+        },
+        "capabilities": {
+          "network": {
+            "origins": [
+              "https://www.esjzone.one",
+              "https://www.wenku8.net",
+              "https://wenku8.net",
+              "https://www.wenku8.cc",
+              "https://wenku8.cc"
+            ],
+            "maxConcurrentRequests": 2,
+            "requestTimeoutMs": 60000,
+            "maxResponseBytes": 2097152
+          },
+          "cookies": {
+            "mode": "sourceScoped",
+            "origins": [
+              "https://www.esjzone.one"
+            ]
+          },
+          "webLogin": {
+            "enabled": true,
+            "origins": [
+              "https://www.esjzone.one"
+            ]
+          },
+          "home": {
+            "enabled": true
+          },
+          "updateCheck": {
+            "version": 2,
+            "nativeRouting": {
+              "version": 1
+            }
+          },
+          "remoteLibrary": {
+            "read": false,
+            "writeOperations": []
+          },
+          "storage": {
+            "quotaBytes": 0
+          }
+        },
+        "resourceLimits": {
+          "maxExecutionWallTimeMs": 15000,
+          "maxMemoryBytes": 16777216
+        },
+        "update": {
+          "channel": "stable"
+        }
+      },
+      "language": "zh-CN",
+      "license": "AGPL-3.0-only",
+      "files": {
+        "index.mjs": "dist/modules/esjzone/index.mjs",
+        "assets/source-policy-v1.json": "src/esjzone/assets/source-policy-v1.json",
+        "assets/icon.svg": "src/esjzone/assets/icon.svg",
+        "assets/icon.LICENSE.txt": "LICENSES/MIT.txt"
+      }
+    },
+    {
+      "manifest": {
+        "format": "tsuyomi-hxp",
+        "manifestVersion": 1,
+        "id": "org.tsuyomi.yamibo",
+        "version": "0.1.2",
+        "display": {
+          "name": "Yamibo",
+          "summary": "Yamibo 聚合搜索、论坛帖子与物理页阅读来源",
+          "homepage": "https://bbs.yamibo.com",
+          "icon": "assets/icon.svg"
+        },
+        "hostApi": {
+          "minInclusive": "1.6.0",
+          "maxExclusive": "2.0.0"
+        },
+        "entry": "index.mjs",
+        "signing": {
+          "algorithm": "Ed25519",
+          "keyId": "configured-publisher-v1",
+          "signatureFile": "signature.ed25519"
+        },
+        "capabilities": {
+          "network": {
+            "origins": [
+              "https://bbs.yamibo.com"
+            ],
+            "maxConcurrentRequests": 2,
+            "requestTimeoutMs": 15000,
+            "maxResponseBytes": 2097152
+          },
+          "cookies": {
+            "mode": "sourceScoped",
+            "origins": [
+              "https://bbs.yamibo.com"
+            ]
+          },
+          "webLogin": {
+            "enabled": true,
+            "origins": [
+              "https://bbs.yamibo.com"
+            ]
+          },
+          "home": {
+            "enabled": true
+          },
+          "remoteLibrary": {
+            "read": false,
+            "writeOperations": []
+          },
+          "storage": {
+            "quotaBytes": 0
+          }
+        },
+        "resourceLimits": {
+          "maxExecutionWallTimeMs": 15000,
+          "maxMemoryBytes": 16777216
+        },
+        "update": {
+          "channel": "stable"
+        }
+      },
+      "language": "zh-CN",
+      "license": "AGPL-3.0-only",
+      "files": {
+        "index.mjs": "dist/modules/yamibo/index.mjs",
+        "assets/source-policy-v1.json": "src/yamibo/assets/source-policy-v1.json",
+        "assets/icon.svg": "src/yamibo/assets/icon.svg",
+        "assets/icon.LICENSE.txt": "LICENSES/MIT.txt"
+      }
     }
   ]
 }

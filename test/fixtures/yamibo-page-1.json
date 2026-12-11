@@ -1,0 +1,13 @@
+{
+  "fixtureNotice": "SPDX-FileCopyrightText: 2026 Tsuyomi Contributors; SPDX-License-Identifier: AGPL-3.0-only. Entirely synthetic public-behavior fixture; no copied chapter or private account data.",
+  "Variables": {
+    "page": "1",
+    "ppp": "3",
+    "thread": { "tid": "86420", "authorid": "2468", "author": "Fixture owner", "subject": "[原创] Synthetic physical thread", "replies": "5", "views": "42", "lastpost": "1791720000" },
+    "postlist": [
+      { "pid": "9001", "tid": "86420", "authorid": "2468", "author": "Fixture owner", "number": "1", "dateline": "1791633600", "message": "<p>Controlled introduction &amp; first paragraph.</p><img zoomfile='data/attachment/forum/cover.png' src='static/image/common/loading.gif' alt='Source cover' width='800' height='1200'><p>After the image.</p><p><a href='forum.php?mod=redirect&amp;goto=findpost&amp;ptid=86420&amp;pid=9004'>Explicit unverified directory link</a></p><div class='signature'><p>Signature decoration, never prose.</p><img src='data/attachment/forum/signature.png'></div>" },
+      { "pid": "9002", "authorid": "9753", "author": "Fixture reader", "number": "2", "dateline": "1791633660", "message": "<div class='quote'><blockquote><a href='forum.php?mod=redirect&amp;goto=findpost&amp;ptid=86420&amp;pid=9001'>Fixture owner</a><br>Controlled quoted paragraph.</blockquote></div>" },
+      { "pid": "9003", "authorid": "2468", "author": "Fixture owner", "number": "3", "dateline": "1791633720", "message": "<img file='/data/attachment/forum/image-only.png' src='static/image/common/loading.gif' alt='Image-only post' width='900' height='700'>" }
+    ]
+  }
+}
