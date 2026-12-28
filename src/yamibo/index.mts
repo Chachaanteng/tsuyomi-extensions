@@ -597,7 +597,7 @@ const elementEnd = (html: string, tag: string, start: number): { innerEnd: numbe
 };
 const quoteNames = ['quote', 'blockquote', 'reply_wrap', 'reply_content'];
 const signatureNames = ['signature', 'signatures', 'sign'];
-const excludedNames = [...signatureNames, 'pstatus', 'attach_info'];
+const postUiNames = ['pstatus', 'attach_info'];
 type PostMarkup = { tid: string; signature?: string; reply?: string | null; rejectedImage?: boolean };
 const readingBody = (html: string, pid: string, cover = false, attachments?: ReadingAttachments, markup?: PostMarkup): ReadingBlock[] => {
   const blocks: ReadingBlock[] = []; let index = 0; const seenImages = new Set<string>();
@@ -639,23 +639,29 @@ const readingBody = (html: string, pid: string, cover = false, attachments?: Rea
       }
       const tag = m[1]!.toLowerCase(); const attributes = m[2] ?? ''; const closing = m[0].startsWith('</');
       const classes = (attr(attributes, 'class') ?? '').split(/\s+/); const id = attr(attributes, 'id') ?? '';
-      const isQuote = tag === 'blockquote' || quoteNames.some((name) => classes.includes(name)) || /quote/i.test(id);
-      const excluded = rawTextTags.includes(tag) || ['template', 'object'].includes(tag) || excludedNames.some((name) => classes.includes(name)) || /signature/i.test(id);
-      if (!closing && (excluded || isQuote)) {
+      const isQuote = tag === 'blockquote' || quoteNames.some((name) => id === name || classes.includes(name)) || /quote/i.test(id);
+      const isSignature = signatureNames.some((name) => id === name || classes.includes(name));
+      const excluded = rawTextTags.includes(tag) || ['template', 'object'].includes(tag) || isSignature || /signature/i.test(id) ||
+        postUiNames.some((name) => classes.includes(name));
+      if (!closing && !excluded && tag === 'a' && (quoted || isQuote) && markup) {
+        const href = attr(attributes, 'href'); const target = href && explicitPostLink(href, markup.tid);
+        if (target) markup.reply = markup.reply === undefined || markup.reply === target.pid ? target.pid : null;
+      }
+      if (!closing && tag === 'img') {
+        if (excluded || (isQuote && cover)) excludeReferences(m[0]);
+        else {
+          const image = readingImage(attributes);
+          if (image && !seenImages.has(image.url)) { append(pending, quoted); pending = ''; appendImage(image); }
+        }
+      } else if (!closing && (excluded || isQuote)) {
         append(pending, quoted); pending = ''; const end = elementEnd(fragment, tag, tags.lastIndex);
         if (!excluded && !cover) visit(fragment.slice(tags.lastIndex, end.innerEnd), true, depth + 1);
         else {
           const inner = fragment.slice(tags.lastIndex, end.innerEnd);
           excludeReferences(inner);
-          if (markup && !quoted && signatureNames.some((name) => classes.includes(name) || id === name)) markup.signature ??= inner;
+          if (markup && !quoted && isSignature) markup.signature ??= inner;
         }
         tags.lastIndex = end.end;
-      } else if (!closing && tag === 'a' && quoted && markup) {
-        const href = attr(attributes, 'href'); const target = href && explicitPostLink(href, markup.tid);
-        if (target) markup.reply = markup.reply === undefined || markup.reply === target.pid ? target.pid : null;
-      } else if (!closing && tag === 'img') {
-        const image = readingImage(attributes);
-        if (image && !seenImages.has(image.url)) { append(pending, quoted); pending = ''; appendImage(image); }
       } else if (['p', 'div', 'li', 'br', 'hr', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
         append(pending, quoted); pending = '';
       }
@@ -1371,7 +1377,7 @@ const digest256 = (value: string): string => {
   for (let i = 7; i >= 0; i--) put(Math.floor(bitLength / 2 ** (i * 8)) & 255);
   return hash.map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
 };
-const discoveryMarkers = [...quoteNames, ...excludedNames];
+const discoveryMarkers = [...quoteNames, ...signatureNames, ...postUiNames];
 const discoveryMarker = (attributes: string): boolean => {
   const classes = (attr(attributes, 'class') ?? '').toLowerCase(); const id = (attr(attributes, 'id') ?? '').toLowerCase();
   return /quote|signature|avatar|pstatus|post-actions|post_action|postaction/.test(`${id} ${classes}`) ||

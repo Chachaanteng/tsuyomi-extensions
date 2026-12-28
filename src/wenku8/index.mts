@@ -651,9 +651,14 @@ const consumeChapter = (body: string, remoteBookId: string, staticBase: string, 
   let notice = '';
   let linkedNotice: string | null = null;
   let noticeOffset = 0;
-  const joinNotice = (before: string, part: string): string => {
-    const space = before && part && !(/[\u4e00-\u9fff]/u.test(before[before.length - 1]!) && /^[\u4e00-\u9fff]/u.test(part));
-    return before + (space ? ` ${part}` : part);
+  const joinNotice = (before: string, part: string): string => before && part ? `${before} ${part}` : before || part;
+  const chapterGate = (message: string) => gateNotice(message.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/gu, '$1'));
+  let quoteDepth = 0;
+  let fullyQuoted = true;
+  let unquotedLogin = false;
+  const appendText = (part: string) => {
+    if (fullyQuoted && !quoteDepth && /\S/u.test(part)) fullyQuoted = false;
+    text += part;
   };
   let inParagraph = false;
   let malformed = false;
@@ -682,7 +687,7 @@ const consumeChapter = (body: string, remoteBookId: string, staticBase: string, 
   const tokens = new RegExp(`<p>\\s*(上一章|下一章)\\s*</p>|<(\\/?)([a-z][\\w-]*)(?=[\\s/>])(${TAG_ATTRIBUTES})>|\\r?\\n`, 'gi');
   let cursor = 0;
   for (let token = tokens.exec(body); token; token = tokens.exec(body)) {
-    if (token.index > cursor) text += decodeEntities(body.slice(cursor, token.index));
+    if (token.index > cursor) appendText(decodeEntities(body.slice(cursor, token.index)));
     cursor = tokens.lastIndex;
     const closing = token[2];
     const tag = token[3]?.toLowerCase();
@@ -726,26 +731,29 @@ const consumeChapter = (body: string, remoteBookId: string, staticBase: string, 
         if (nested === null) return 'malformed';
         // A login link can complete a gate sentence without being chapter prose.
         if (login && !images) {
+          const label = decodeEntities(nested.replace(/<[^>]+>/g, '')).trim();
+          if (!quoteDepth && label) unquotedLogin = true;
           linkedNotice = joinNotice(linkedNotice ?? notice, text.slice(noticeOffset).trim());
-          linkedNotice = joinNotice(linkedNotice, decodeEntities(nested.replace(/<[^>]+>/g, '')).trim());
+          linkedNotice = joinNotice(linkedNotice, label);
           noticeOffset = text.length;
         }
         cursor = tokens.lastIndex = body.indexOf('>', cursor + nested.length) + 1;
         continue;
       }
     }
+    if (tag === 'q' || tag === 'blockquote') quoteDepth = closing ? Math.max(0, quoteDepth - 1) : quoteDepth + 1;
     if (!tag || /^(?:br|p|div|li|h[1-6]|section)$/u.test(tag)) flush();
   }
-  if (cursor < body.length) text += decodeEntities(body.slice(cursor));
+  if (cursor < body.length) appendText(decodeEntities(body.slice(cursor)));
   flush();
   if (malformed || paragraphs + images > 50_000) return 'malformed';
   if (images) return 'ok';
-  if (linkedNotice) {
-    const gate = gateNotice(linkedNotice);
+  if (linkedNotice && (unquotedLogin || !fullyQuoted)) {
+    const gate = chapterGate(linkedNotice);
     if (gate) return gate;
   }
   if (!paragraphs) return 'empty-content';
-  return gateNotice(notice) ?? 'ok';
+  return fullyQuoted ? 'ok' : chapterGate(notice) ?? 'ok';
 };
 
 const hasHiddenAttribute = (attrs: string): boolean => {

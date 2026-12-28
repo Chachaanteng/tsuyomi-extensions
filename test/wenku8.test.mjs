@@ -494,6 +494,32 @@ test('static chapter navigation is neither prose nor evidence of a readable dire
   }
 });
 
+test('chapter normalizes CJK gate whitespace without rewriting prose or treating quotations as gates', () => {
+  for (const [body, verdict] of [
+    ['<p>请先\n登录</p>', 'session-required'],
+    ['<p>请 先<a href="/login.php">登\n录</a>后 继续</p>', 'session-required'],
+    ['<q> </q><p>权　限</p><p>不 足</p>', 'access-denied'],
+    ['<p>请先<q>登录</q>后继续</p>', 'session-required'],
+    ['<blockquote>请先登录</blockquote>后继续', 'session-required'],
+    ['<q>请先</q><a href="/login.php">登录</a>', 'session-required'],
+  ]) {
+    const html = chapterPage(body);
+    assert.equal(classifyChapter(html), verdict);
+    assert.throws(() => readBlocks(html), /MALFORMED_SOURCE_RESPONSE/);
+  }
+  assert.deepEqual(chapterOrder(chapterPage('<q>请先登录</q>')), ['请先登录']);
+  assert.deepEqual(chapterOrder(chapterPage('<q>权 限不足</q><a href="/login.php">用户登录</a>')), ['权 限不足']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>她说<q>请先登录</q></p>')), ['她说请先登录']);
+  assert.deepEqual(chapterOrder(chapterPage('<blockquote><p>权限</p><p>不足</p></blockquote>')), ['权限', '不足']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>请先\n登录</p><p>正文</p>')), ['请先 登录', '正文']);
+  assert.deepEqual(chapterOrder(chapterPage(`<p>权限 不足</p>${firstImage}`)), ['权限 不足', chapterImage]);
+  for (const [after, verdict] of [['<form action="/login.php"></form>', 'session-required'], ['<div role="alert">权限不足</div>', 'access-denied']]) {
+    const html = chapterPage('<q>请先登录</q>', '', after);
+    assert.equal(classifyChapter(html), verdict);
+    assert.throws(() => readBlocks(html), /MALFORMED_SOURCE_RESPONSE/);
+  }
+});
+
 test('chapter checks the complete gate message, final target and late structural evidence', () => {
   for (const [body, verdict] of [
     ['<p>403</p><p>Access denied</p>', 'access-denied'], ['<p>Just a</p><p>moment...</p>', 'verification-required'],

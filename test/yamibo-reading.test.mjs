@@ -132,6 +132,34 @@ test('Detail merges only standalone first-owner declarations with title tags in 
   assert.deepEqual(yamibo.parseDetail(noOriginal, tid).tags, ['原创', '慢热']);
 });
 
+test('ordinary chapters preserve owner reply IDs and quotes but omit signature decorations', async () => {
+  const page = await fixture(2);
+  for (const id of ['reply_wrap', 'reply_content']) {
+    const response = mutate(page, (v) => {
+      v.postlist[0].message = `<div id="${id}"><a href="#pid9002">引用</a></div>答复<div id="sign">签名</div>`;
+    });
+    for (const parse of [yamibo.parseChapter, yamibo.parseChapterV2]) {
+      const post = parse(response, tid, contentId(2), '').blocks[0];
+      assert.equal(post.replyToPostId, '9002');
+      assert.deepEqual(post.blocks.map(({ kind, text }) => [kind, text]), [['quote', '引用'], ['paragraph', '答复']]);
+    }
+  }
+});
+
+test('self-marked reply images stay inline once and cannot become the cover via loose attachments', async () => {
+  const response = mutate(await fixture(1), (v) => {
+    const original = v.postlist[0];
+    const image = '<img id="reply_content" src="/data/attachment/forum/quoted.png" width="900" height="700">';
+    original.message = `${image}答复${image}`;
+    original.attachments = { 41: { aid: '41', pid: original.pid, tid, isimage: '1', url: `${origin}/data/attachment/forum/`, attachment: 'quoted.png' } };
+  });
+  const post = yamibo.parseChapter(response, tid, contentId(1), '').blocks[0];
+  assert.deepEqual(post.blocks.map((block) => block.url ?? block.text), [
+    `${origin}/data/attachment/forum/quoted.png`, '答复',
+  ]);
+  assert.equal(yamibo.parseDetail(response, tid).summary.coverUrl, null);
+});
+
 test('shared post bodies skip comments and quoted-attribute signatures without reviving inert attachments', async () => {
   const response = mutate(await fixture(1), (v) => {
     const original = v.postlist[0];

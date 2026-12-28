@@ -859,6 +859,40 @@ test('Forum canonical quote/image-only replies, source floors and explicit reply
   assert.equal(yamibo.parseForumPageV3(cross, pageUrl(), forumRequest()).document.blocks[1].replyToPostId, undefined);
 });
 
+test('Forum owner reply IDs require unambiguous same-thread links and separate sign decoration', async () => {
+  const page = await threadFixture(2);
+  const project = (message) => yamibo.parseForumPageV3(alter(page, (v) => { v.postlist[0].message = message; }), pageUrl(2), forumRequest(2));
+  const quote = (id, href) => `<div id="${id}"><a href="${href}">引用</a></div>`;
+  const reply = quote('reply_wrap', '#pid9002');
+  const result = project(`${reply}答复<div id="sign">签名</div>`);
+  const post = result.document.blocks[0];
+  assert.equal(post.replyToPostId, '9002');
+  assert.deepEqual(post.blocks.map(({ kind, text }) => [kind, text]), [['quote', '引用'], ['paragraph', '答复']]);
+  assert.deepEqual(result.postPresentation.find((item) => item.postId === post.postId).signature.map((block) => block.text), ['签名']);
+  for (const message of [reply + quote('reply_content', '#pid9003'), quote('reply_content', '/thread-123-1-1.html#pid9002')]) {
+    const other = project(message).document.blocks[0];
+    assert.equal(other.replyToPostId, undefined);
+    assert(other.blocks.every((block) => block.kind === 'quote'));
+  }
+  const plain = project(`${quote('reply_wrap_extra', '#pid9002')}<div id="design">正文</div>`).document.blocks[0];
+  assert.equal(plain.replyToPostId, undefined);
+  assert.deepEqual(plain.blocks.map((block) => block.text), ['引用', '正文']);
+});
+
+test('Forum reply markers on anchors and images retain their own targets and media', async () => {
+  const page = await threadFixture(2);
+  const project = (links) => yamibo.parseForumPageV3(alter(page, (v) => {
+    v.postlist[0].message = `<div class="reply_wrap">${links}</div>答复<img id="reply_content" src="/data/attachment/forum/quoted.png" width="900" height="700">`;
+  }), pageUrl(2), forumRequest(2)).document.blocks[0];
+  const link = '<a id="reply_content" href="#pid9002">引用</a>';
+  const post = project(link);
+  assert.equal(post.replyToPostId, '9002');
+  assert.deepEqual(post.blocks.map((block) => block.kind), ['quote', 'paragraph', 'image']);
+  assert.equal(post.blocks[2].resource.url, `${origin}/data/attachment/forum/quoted.png`);
+  assert.equal(project(`${link}<a href="#pid9003">另引</a>`).replyToPostId, undefined);
+  assert.equal(project(link.replace('#pid9002', '/thread-123-1-1.html#pid9002')).replyToPostId, undefined);
+});
+
 test('Owner-pinned reply listed on page 1 stays on its own physical page', async () => {
   // The site repeats a stickreply on page 1 although its floor belongs later.
   const pinned = { pid: '9006', tid, authorid: '2468', author: 'Fixture owner', number: '9', dateline: '1791633900', message: '<p>Pinned owner note.</p>' };
