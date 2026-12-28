@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   parseDetail,
+  parseDetailV2,
   parseDirectory,
   buildUpdateCheckV2Request,
   parseUpdateCheckV2,
   buildChapterRequest,
   parseChapter,
+  parseChapterV2,
   classifyPage,
   getSearchDescriptorV1,
   parseFavoritesPageV1,
@@ -42,6 +45,55 @@ test('ESJ detail supplies canonical metadata, lazy cover and a usable grouped di
   assert.equal(parseDetail(html.replace('2026年10月11日', '2026年2月30日'), '24680').lastUpdatedDate, null);
   assert.throws(() => parseDetail(html, 'invalid'), /INVALID_BOOK_ID/);
   assert.throws(() => parseDetail(html.replace('/detail/24680.html', '/detail/999.html'), '24680'), /IDENTITY_MISMATCH/);
+});
+
+test('ESJ detail omits only inadmissible or empty gallery covers and preserves public URL data', () => {
+  const page = (src) => `<html><body><div class="book-detail"><h2>目录</h2></div>
+    <div class="product-gallery"><img class="lazyload" title="A > B" data-src="${src}"></div></body></html>`;
+  for (const src of ['https://bad..host/a.png', 'https://cdn.example/a%xy', 'https://cdn.example/a[0].png', '/assets/img/empty.jpg']) {
+    const html = page(src);
+    assert.equal(classifyPage(html, `${origin}/detail/24680.html`, 'detail', '24680'), 'ok');
+    assert.equal(parseDetail(html, '24680').summary.coverUrl, null);
+    assert.equal(parseDetailV2(html, '24680').summary.cover, null);
+  }
+  const url = 'https://cdn.example:8443/a%2Fb.png?size[]=2&sig=A%2B%3D&amp;v=1';
+  assert.deepEqual(parseDetailV2(page(url.replaceAll('&', '&amp;')), '24680').summary.cover, { url, purpose: 'public' });
+});
+
+test('ESJ quoted delimiters retain real grouped links, update proof and gallery images only', () => {
+  const html = `<html><body><div class="book-detail"><h2>目录</h2></div>
+    <div title="A > B" class="product-gallery"><span title='<img src="/fake.jpg">'></span>
+      <img title='A > B data-src="/fake.jpg"' class="lazyload" data-src="/real.jpg"></div>
+    <div title='X > Y <div id="chapterList">' id="chapterList"><details title="A > B">
+      <summary title='A > B'>卷一</summary><p title='</div><a href="/forum/24680/3.html">假</a>'>
+      <a title="A > B href='/forum/24680/4.html' rel='next'" href="/forum/24680/1.html"><span title='C > D'>第一章</span></a></p>
+      <a title='B > C' data-title='A > B' href='/forum/24680/2.html'>第二章</a></details>
+      <a href="/forum/24680/5.html">末章</a></div></body></html>`;
+  const url = `${origin}/detail/24680.html`;
+  for (const op of ['detail', 'directory', 'update-check']) assert.equal(classifyPage(html, url, op, '24680'), 'ok');
+  assert.equal(parseDetail(html, '24680').summary.coverUrl, `${origin}/real.jpg`);
+  const expected = [{ chapterId: '1', title: '第一章' }, { chapterId: '2', title: 'A > B' }, { chapterId: '5', title: '末章' }];
+  const directory = parseDirectory(html, '24680');
+  assert.equal(directory.complete, true);
+  assert.deepEqual(directory.chapters, expected.map((c) => ({ ...c, url: `${origin}/forum/24680/${c.chapterId}.html`, volumeTitle: '卷一' })));
+  assert.deepEqual(parseUpdateCheckV2(html, '24680').chapters, expected);
+  const deferred = html.replace('<p title=', '<p data-label="X > Y" data-href="/forum/24680/6.html" title=');
+  assert.equal(parseDirectory(deferred, '24680').complete, false);
+  assert.throws(() => parseUpdateCheckV2(deferred, '24680'), /INCOMPLETE_UPDATE_DIRECTORY/);
+});
+
+test('ESJ scans a dense page through the last directory row, duplicate root and conflicting transport', () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => `<a href="/forum/24680/${i + 1}.html">第${i + 1}章</a>`).join('');
+  const page = (more = '', tail = '') => `<html><body><div class="book-detail"><h2>目录</h2></div><aside>${'<i></i>'.repeat(44000)}</aside><div id="chapterList">${rows}${more}</div>${tail}</body></html>`;
+  const html = page();
+  assert.equal(classifyPage(html, `${origin}/detail/24680.html`, 'directory', '24680'), 'ok');
+  const directory = parseDirectory(html, '24680');
+  const expected = Array.from({ length: 2000 }, (_, i) => ({ chapterId: String(i + 1), title: `第${i + 1}章` }));
+  assert.equal(directory.complete, true);
+  assert.deepEqual(directory.chapters, expected.map((row) => ({ ...row, url: `${origin}/forum/24680/${row.chapterId}.html`, volumeTitle: null })));
+  assert.deepEqual(parseUpdateCheckV2(html, '24680').chapters, expected);
+  assert.throws(() => parseDirectory(page('<a href="/forum/999/1.html">重复</a>'), '24680'), /MALFORMED_SOURCE_RESPONSE/);
+  assert.throws(() => parseDirectory(page('', '<div id="chapterList"></div>'), '24680'), /MALFORMED_SOURCE_RESPONSE/);
 });
 
 test('ESJ preserves displayed volume and chapter order, not numeric order or a reversed copy', async () => {
@@ -525,6 +577,112 @@ test('public CDN images survive while malformed individual images cannot suppres
   assert.deepEqual(parseChapter('<html><body><div class="forum-content">文字<img src="data:image/png;base64,AA"></div></body></html>', '24680', '91', '起点', chapterUrl).blocks.map((block) => block.kind), ['paragraph']);
 });
 
+const chapterPage = (content, tail = '') => `<html><body><div class="forum-content">${content}</div>${tail}</body></html>`;
+const chapterArgs = (html) => [html, '24680', '91', '起点', chapterUrl];
+
+test('ESJ chapter classification and projections keep quoted image metadata distinct from markup and prose', () => {
+  const image = `<img title='X > Y data-src="/fake.png" width="900001"' alt="A > B" data-src='/real.png' width='40'>`;
+  const page = (content) => `<html><body><div title='A > B' class="forum-content"><div title='</div><img src="/fake.png">'>${content}</div></div></body></html>`;
+  assert.equal(classifyPage(page(image), chapterUrl, 'chapter', '24680', '91'), 'ok');
+  assert.equal(classifyPage(page(''), chapterUrl, 'chapter', '24680', '91'), 'malformed');
+  const html = page(`<p title="A > B">甲<img title="X > Y src='/fake.png'">乙${image}丙</p><p>丁</p>`);
+  for (const parse of [parseChapter, parseChapterV2]) {
+    const { blocks } = parse(...chapterArgs(html));
+    assert.deepEqual(blocks.map((b) => b.text ?? b.url ?? b.resource.url), ['甲乙', `${origin}/real.png`, '丙', '丁']);
+    assert.equal(blocks[1].altText, 'A > B');
+    assert.equal(blocks[1].width, 40);
+  }
+});
+
+test('ESJ rejected images neither split prose nor merge separate paragraphs; admitted media retain their digest position', () => {
+  const bad = '<img src="http://cdn.example/x.png">';
+  const html = chapterPage(`<h3>小节</h3><p>甲${bad}乙</p>${bad}<blockquote>丙<img src="/ok.png" alt="图" width="4" height="5">丁</blockquote><hr>`);
+  assert.equal(classifyPage(html, chapterUrl, 'chapter', '24680', '91'), 'ok');
+  assert.deepEqual(parseChapter(...chapterArgs(html)).blocks.map((b) => b.text ?? b.url ?? b.kind), ['小节', '甲乙', '丙', `${origin}/ok.png`, '丁', 'divider']);
+  const expected = [
+    { id: 'p-0001', kind: 'heading', text: '小节', level: 3 },
+    { id: 'p-0002', kind: 'paragraph', text: '甲乙' },
+    { id: 'p-0003', kind: 'quote', text: '丙' },
+    { id: 'i-0001', kind: 'image', altText: '图', width: 4, height: 5, resource: { url: `${origin}/ok.png`, purpose: 'public' } },
+    { id: 'p-0004', kind: 'quote', text: '丁' },
+    { id: 'p-0005', kind: 'divider' },
+  ];
+  const doc = parseChapterV2(...chapterArgs(html));
+  assert.deepEqual(doc.blocks, expected);
+  const digest = createHash('sha256').update(JSON.stringify(expected)).digest('hex');
+  assert.equal(doc.contentDigest, digest);
+  assert.equal(doc.revision, `sha256:${digest}`);
+  assert.equal(classifyPage(chapterPage(bad), chapterUrl, 'chapter', '24680', '91'), 'malformed');
+});
+
+test('ESJ checks Reader image bounds before admitting or splitting a chapter', () => {
+  const alt = '𠀀'.repeat(4096);
+  const valid = `<img src="/ok.png" width="5000" height="10000" alt="${alt}">`;
+  for (const bad of ['<img src="/bad.png" width="8000" height="8000">', '<img src="/bad.png" height="100001">',
+    `<img src="/bad.png" alt="${alt}一">`, '<img src="https://bad..host/a.png">', '<img src="https://cdn.example/a%xy">']) {
+    assert.equal(classifyPage(chapterPage(bad), chapterUrl, 'chapter', '24680', '91'), 'malformed');
+    const page = chapterPage(`<p>甲${bad}乙</p>${valid}`);
+    for (const parse of [parseChapter, parseChapterV2]) {
+      const blocks = parse(...chapterArgs(page)).blocks;
+      assert.deepEqual(blocks.map((b) => b.text ?? b.altText), ['甲乙', alt]);
+    }
+  }
+});
+
+test('ESJ hashes UTF-8 across word, block and padding boundaries and counts text limits in code points', () => {
+  for (let i = 0; i < 64; i++) {
+    const text = `${'x'.repeat(i)}𠮷é漢`;
+    const doc = parseChapterV2(...chapterArgs(chapterPage(text)));
+    const bytes = JSON.stringify([{ id: 'p-0001', kind: 'paragraph', text }]);
+    assert.equal(doc.contentDigest, createHash('sha256').update(bytes).digest('hex'));
+  }
+  for (const [parse, limit] of [[parseChapter, 65536], [parseChapterV2, 200000]]) {
+    const text = '文'.repeat(limit - 1) + '𠮷';
+    const doc = parse(...chapterArgs(chapterPage(text)));
+    assert.deepEqual(doc.blocks.map((block) => block.text), [text]);
+    const over = chapterPage(`${text}一`);
+    assert.throws(() => parse(...chapterArgs(over)), /MALFORMED_SOURCE_RESPONSE/);
+    assert.equal(classifyPage(over, chapterUrl, 'chapter', '24680', '91'), parse === parseChapter ? 'ok' : 'malformed');
+  }
+});
+
+test('ESJ checks trailing identity, active login and document closure even after usable content', () => {
+  const content = '<p>有正文</p><img src="/ok.png">';
+  const login = '<form action="/login"><input name="email"><input name="password"></form>';
+  for (const [html, code] of [
+    [chapterPage(content, login), 'session-required'],
+    [chapterPage(content, '<form id = "loginform"></form>'), 'session-required'],
+    [chapterPage(content, `<form data-hint="click id='feedback'" ID=login></form>`), 'session-required'],
+    [chapterPage(content, '<link rel="canonical" href="/forum/24680/92.html">'), 'malformed'],
+    [chapterPage(content).replace('</div>', ''), 'malformed'],
+    [chapterPage(content).replace('forum-content', 'forum-content-extra'), 'malformed'],
+  ]) {
+    assert.equal(classifyPage(html, chapterUrl, 'chapter', '24680', '91'), code);
+    assert.throws(() => parseChapterV2(...chapterArgs(html)), /SESSION_REQUIRED|MALFORMED_SOURCE_RESPONSE|CHAPTER_IDENTITY_MISMATCH/);
+  }
+  for (const form of [
+    '<form data-id="login" action="/feedback"></form>',
+    `<form data-hint="click id='login'" action="/feedback"></form>`,
+    `<form data-hint='click action="/login"' action="/feedback"><input name="email"><input name="password"></form>`,
+    `<form action="/login"><input name="email"><input data-hint="field name='password'"></form>`,
+  ]) {
+    const feedback = chapterPage(content, form);
+    assert.equal(classifyPage(feedback, chapterUrl, 'chapter', '24680', '91'), 'ok');
+    assert.equal(parseChapterV2(...chapterArgs(feedback)).blocks[0].text, '有正文');
+  }
+  const passive = chapterPage(content, `<template>${login}</template><nav><a href="/login">登入</a></nav>`);
+  assert.equal(classifyPage(passive, chapterUrl, 'chapter', '24680', '91'), 'ok');
+});
+
+test('ESJ keeps unowned runtime errors distinct from content rejection, even with matching messages', () => {
+  const fault = new Error('MALFORMED_SOURCE_RESPONSE');
+  const input = { replace() { throw fault; } };
+  assert.throws(() => classifyPage(input, chapterUrl, 'chapter', '24680', '91'), (error) => error === fault);
+  const request = { schemaVersion: 1, sourceId: 'org.tsuyomi.esjzone', requestId: 'probe', get cursor() { throw fault; } };
+  assert.throws(() => parseFavoritesPageV1('', `${origin}/my/favorite/udate/1`, request), (error) => error === fault);
+  assert.equal(classifyPage(chapterPage('好'), chapterUrl, 'chapter', '24680', '91'), 'ok');
+});
+
 test('inactive HTML cannot spoof chapter roots, canonical identity or directory links', async () => {
   const detail = await fixture('detail-directory');
   const spoof = '<script>const dormant = `<div id="chapterList"><a href="/forum/999/1.html">非目录</a></div>`;</script><!-- <link rel="canonical" href="https://evil.example/detail/999.html"> -->';
@@ -543,6 +701,68 @@ test('title-only chapters and expired sessions do not become admitted prose', ()
   const expired = '<html><body><div>會話已過期</div></body></html>';
   assert.equal(classifyPage(expired, chapterUrl, 'chapter', '24680', '91'), 'session-required');
   assert.throws(() => parseChapter(expired, '24680', '91', '起点', chapterUrl), /SESSION_REQUIRED/);
+});
+
+test('chapter gates ignore layout and examine the complete body without swallowing dialogue or illustrations', () => {
+  const page = (content) => `<html><body><div class="col-xl-9"><h2>來源章名</h2><div class="forum-content">${content}</div></div></body></html>`;
+  for (const [content, verdict, error] of [
+    ['<hr><p>權限不足</p>', 'access-denied', /ACCESS_DENIED/],
+    ['<hr><p>禁止访问，請先登入</p>', 'session-required', /SESSION_REQUIRED/],
+    ['<hr><p>禁止访问 / 請先登入</p>', 'session-required', /SESSION_REQUIRED/],
+    ['<hr><p>禁止访问 ／ 請先登入</p>', 'session-required', /SESSION_REQUIRED/],
+    ['<p>您没有权限</p><p>访问被拒绝</p><p>請先登入</p>', 'session-required', /SESSION_REQUIRED/],
+    ['<p>禁止访问 — 請先登入</p>', 'session-required', /SESSION_REQUIRED/],
+    ['<p>您没有权限访问此页面</p><hr>請先登入', 'session-required', /SESSION_REQUIRED/],
+    ['<p>請先登入</p><hr><p>禁止访问</p>', 'session-required', /SESSION_REQUIRED/],
+    ['<p>權限不足。請先</p><p>登入；安全驗證</p>', 'verification-required', /VERIFICATION_REQUIRED/],
+    ['<p>Access denied</p><p>Session expired.</p>', 'session-required', /SESSION_REQUIRED/],
+    [`<p>${'禁止访问，'.repeat(15)}請先登入</p>`, 'session-required', /SESSION_REQUIRED/],
+    ['<h3>小節</h3><p>权限</p><hr>不足。', 'access-denied', /ACCESS_DENIED/],
+    ['<p>403</p><hr><p>Access denied</p>', 'access-denied', /ACCESS_DENIED/],
+    ['<hr><p>For<br>bidden</p>', 'access-denied', /ACCESS_DENIED/],
+    ['<hr><pre>For\nbidden</pre>', 'access-denied', /ACCESS_DENIED/],
+    ['<p>權\n限 不足</p><q></q>', 'access-denied', /ACCESS_DENIED/],
+    ['<p>HTTP</p>403<hr>Access<br>de<br>nied', 'access-denied', /ACCESS_DENIED/],
+    ['<p>Too ma<br>ny</p>requests', 'rate-limited', /TSUYOMI_SEARCH_RATE_LIMITED/],
+    ['<p>請先</p><br>登入<hr>', 'session-required', /SESSION_REQUIRED/],
+    ['<hr><p>Just a</p><p>moment...</p>', 'verification-required', /VERIFICATION_REQUIRED/],
+    ['<p>操作太頻繁</p><img src="javascript:bad"><hr>', 'rate-limited', /TSUYOMI_SEARCH_RATE_LIMITED/],
+    ['<p>會話已過期</p><hr>', 'session-required', /SESSION_REQUIRED/],
+    ['<p>搜尋結果</p><hr>已過期', 'expired-cursor', /TSUYOMI_SEARCH_CURSOR_EXPIRED/],
+    ['權<img src="/a.png" width="0">限<br>不足', 'access-denied', /ACCESS_DENIED/],
+    ['<p>權限不足</p><form id="login"></form>', 'session-required', /SESSION_REQUIRED/],
+    ['<p>權限不足</p><div class="cf-chl-verify"></div>', 'verification-required', /VERIFICATION_REQUIRED/],
+  ]) {
+    const html = page(content);
+    assert.equal(classifyPage(html, chapterUrl, 'chapter', '24680', '91'), verdict, content);
+    for (const parse of [parseChapter, parseChapterV2]) assert.throws(() => parse(...chapterArgs(html)), error);
+  }
+  for (const [content, expected] of [
+    ['<hr><p>甲</p>', ['divider', '甲']],
+    ['<p>禁止访问，請先登入。她按下返回。</p>', ['禁止访问，請先登入。她按下返回。']],
+    ['<p>禁止访问，請先登入</p><p>嗯。</p>', ['禁止访问，請先登入', '嗯。']],
+    ['<p>「禁止访问，請先登入」</p>', ['「禁止访问，請先登入」']],
+    ['<p>禁止访问 / "請先登入"</p>', ['禁止访问 / "請先登入"']],
+    ['<p>禁止访问 ／ 「請先登入」</p>', ['禁止访问 ／ 「請先登入」']],
+    ['<blockquote>禁止访问，請先登入</blockquote>', ['禁止访问，請先登入']],
+    ['<p>禁止访问，請先登入</p><img src="/a.png">', ['禁止访问，請先登入', 'image']],
+    ['<p>權限不足</p><hr><p>她笑了。</p>', ['權限不足', 'divider', '她笑了。']],
+    ['<p>請先登入</p><hr><p>然後呢？</p>', ['請先登入', 'divider', '然後呢？']],
+    [`<p>權限不足</p><p>${'正文'.repeat(100)}</p>`, ['權限不足', '正文'.repeat(100)]],
+    ['<blockquote>他說：「權限不足。」</blockquote>', ['他說：「權限不足。」']],
+    ['<blockquote>Just a moment!</blockquote>', ['Just a moment!']],
+    ['<p><q>Just a moment!</q></p>', ['Just a moment!']],
+    ['<p>甲<q>權限不足</q>乙</p>', ['甲權限不足乙']],
+    ['<hr><img src="/a.png">', ['divider', 'image']],
+    ['<p>權限不足</p><img src="/a.png">', ['權限不足', 'image']],
+  ]) {
+    const html = page(content);
+    assert.equal(classifyPage(html, chapterUrl, 'chapter', '24680', '91'), 'ok');
+    for (const parse of [parseChapter, parseChapterV2]) assert.deepEqual(parse(...chapterArgs(html)).blocks.map(b => b.text ?? b.kind), expected);
+    const fallback = html.replace('<h2>來源章名</h2>', '');
+    assert.equal(classifyPage(fallback, chapterUrl, 'chapter', '24680', '91'), 'ok', content);
+    for (const parse of [parseChapter, parseChapterV2]) assert.deepEqual(parse(...chapterArgs(fallback)).blocks.map(b => b.text ?? b.kind), expected);
+  }
 });
 
 test('scoped native chapter titles never turn heading-only bodies into substantive content', () => {

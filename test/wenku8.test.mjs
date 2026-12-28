@@ -59,11 +59,12 @@ test('search normalizes stable book identities and skips malformed cards', async
 test('legacy picture-host covers and path prefixes resolve to the live image host', () => {
   const html = `
     <table>
-      <tr><td><a href="/book/1234.htm">甲</a></td><td><img src="/files/article/image/12/1234/1234s.jpg"></td></tr>
+      <tr><td><a href="/book/1234.htm">甲</a></td><td><img alt="甲 > 乙" src="/files/article/image/12/1234/1234s.jpg"></td></tr>
       <tr><td><a href="/book/5678.htm">乙</a></td><td><img src="https://pic.wenku8.com/files/article/image/56/5678/5678s.jpg"></td></tr>
       <tr><td><a href="/book/9012.htm">丙</a></td><td><img src="http://pic.wenku8.com/files/article/image/90/9012/9012s.jpg"></td></tr>
       <tr><td><a href="/book/3456.htm">丁</a></td><td><img src="/image/34/3456/3456s.jpg"></td></tr>
     </table>`;
+  assert.equal(parseDetail(`<h1>甲</h1>${html}`, '1234').summary.coverUrl, 'https://img.wenku8.com/image/12/1234/1234s.jpg');
   assert.deepEqual(parseSearch(html).items.map((book) => book.coverUrl), [
     'https://img.wenku8.com/image/12/1234/1234s.jpg',
     'https://img.wenku8.com/image/56/5678/5678s.jpg',
@@ -317,6 +318,222 @@ test('mixed chapter preserves prose and illustration order', () => {
     </div>
   `, '1234', '10004', '混合章节');
   assert.deepEqual(document.blocks.map((block) => block.kind), ['paragraph', 'image', 'paragraph']);
+});
+
+const chapterUrl = 'https://www.wenku8.net/modules/article/reader.php?aid=1234&cid=10004';
+const chapterPage = (body, before = '', after = '') =>
+  `<html><body>${before}<div id="content">${body}</div>${after}</body></html>`;
+const classifyChapter = (html, url = chapterUrl) => classifyPage(html, url, 'chapter', '1234', '10004');
+const readBlocks = (html) => parseChapter(html, '1234', '10004', '甲').blocks;
+const chapterImage = 'https://pic.777743.xyz/12/1234/10004/1.jpg';
+const firstImage = `<img src="${chapterImage}">`;
+const chapterOrder = (html) => {
+  assert.equal(classifyChapter(html), 'ok');
+  return readBlocks(html).map((block) => block.kind === 'image' ? block.url : block.text);
+};
+
+test('chapter consumes every bare, paragraph and image run in source order', () => {
+  const second = 'https://img.wenku8.com/image/2.jpg';
+  for (const [body, expected] of [
+    [`<p>甲</p>${firstImage}<p>丁</p>`, ['甲', chapterImage, '丁']],
+    [`<p>乙${firstImage}丙</p>`, ['乙', chapterImage, '丙']],
+    [`<p>甲</p><p>乙${firstImage}丙</p><p>丁</p>`, ['甲', '乙', chapterImage, '丙', '丁']],
+    [`<p>甲</p><p>乙${firstImage}丙</p>`, ['甲', '乙', chapterImage, '丙']],
+    [`<p>乙${firstImage}丙</p><p>丁</p>`, ['乙', chapterImage, '丙', '丁']],
+    ['甲<p>乙</p>丙', ['甲', '乙', '丙']],
+    ['甲<br>乙<br/>丙', ['甲', '乙', '丙']],
+    [`<p>甲</p><p>乙${firstImage}丙<img src="${second}">丁</p><p>甲</p>`, ['甲', '乙', chapterImage, '丙', second, '丁', '甲']],
+    [firstImage, [chapterImage]], [`<p>短</p>${firstImage}`, ['短', chapterImage]],
+    ['<p>甲<strong>乙</strong>丙<em>丁</em><br>戊&amp;己</p>', ['甲乙丙丁', '戊&己']],
+  ]) assert.deepEqual(chapterOrder(chapterPage(body)), expected);
+});
+
+test('quoted angle brackets stay inside chapter and illustration attributes', () => {
+  for (const quote of ['"', "'"]) {
+    const alt = `${quote}乙 > 丙${quote}`;
+    const image = `<img alt=${alt} src="${chapterImage}" title=${alt} width="80">`;
+    const html = `<html><body><div title=${alt} class="main chapter-content">甲${image}丁</div></body></html>`;
+    assert.equal(classifyChapter(html), 'ok');
+    assert.deepEqual(readBlocks(html), [
+      { kind: 'paragraph', blockId: 'p-0001', text: '甲' },
+      { kind: 'image', blockId: 'i-0001', url: chapterImage, altText: '乙 > 丙', width: 80, height: null },
+      { kind: 'paragraph', blockId: 'p-0002', text: '丁' },
+    ]);
+    assert.deepEqual(chapterOrder(chapterPage(image)), [chapterImage]);
+    const decorative = `<img src="${chapterImage}" alt=${alt} class="icon">`;
+    assert.deepEqual(chapterOrder(chapterPage(`甲${decorative}丁`)), ['甲丁']);
+    assert.equal(classifyChapter(chapterPage(`权限不足${decorative}`)), 'access-denied');
+  }
+});
+
+test('chapter ignores invalid and decorative images without introducing paragraph breaks', () => {
+  for (const bad of ['<img>', '<img src="javascript:void(0)">', '<img src="//outside.invalid/1.jpg">',
+    `<img src="${chapterImage}" width="8000" height="8000">`, `<img src="${chapterImage}" width="100001">`,
+    `<img src="${chapterImage}" alt="${'𠀀'.repeat(4097)}">`, `<img src="${chapterImage}#bad">`,
+    `<img src="${chapterImage}${'a'.repeat(4096)}">`, `<img src="${chapterImage}%xy">`,
+    '<img src="https://outside.invalid/1.jpg">', `<img class="logo" src="${chapterImage}">`]) {
+    assert.deepEqual(chapterOrder(chapterPage(`<p>甲</p><p>乙${bad}丙</p><p>丁</p>`)), ['甲', '乙丙', '丁']);
+    assert.deepEqual(chapterOrder(chapterPage(`<p>甲</p>${bad}<p>丁</p>`)), ['甲', '丁']);
+    assert.equal(classifyChapter(chapterPage(bad)), 'empty-content');
+    assert.equal(classifyChapter(chapterPage(`权限不足${bad}`)), 'access-denied');
+  }
+  const alt = '𠀀'.repeat(4096);
+  const boundary = chapterPage(`<img src="${chapterImage}" alt="${alt}" width="10000" height="5000">`);
+  assert.equal(classifyChapter(boundary), 'ok');
+  assert.equal(readBlocks(boundary)[0].altText, alt);
+  const fallback = parseChapter(chapterPage(firstImage), '1234', '10004', '文'.repeat(4096));
+  assert.equal(fallback.blocks[0].altText, '插图 1');
+});
+
+test('chapter admits a single visible code point and keeps the V1 paragraph boundary', () => {
+  for (const char of ['文', '𠀀']) {
+    for (const length of [1, 7, 8, 9, 65_536]) {
+      const value = char.repeat(length);
+      assert.deepEqual(chapterOrder(chapterPage(`<p>${value}</p>`)), [value]);
+    }
+    const oversized = chapterPage(`<p>${char.repeat(65_536)}<em>文</em></p>`);
+    assert.equal(classifyChapter(oversized), 'malformed');
+    assert.throws(() => readBlocks(oversized), /MALFORMED_SOURCE_RESPONSE/);
+  }
+  const paragraphs = Array.from({ length: 8 }, (_, i) => String(i) + '文'.repeat(25921));
+  assert.deepEqual(chapterOrder(chapterPage(paragraphs.map((p) => `<p>${p}</p>`).join(''))), paragraphs);
+});
+
+test('chapter distinguishes structural titles and controls from dialogue and title-identical prose', async () => {
+  assert.deepEqual(chapterOrder(chapterPage('<p>甲</p>', '<h1>甲</h1>')), ['甲']);
+  assert.deepEqual(chapterOrder(chapterPage('<h1>甲</h1><p>甲</p>')), ['甲']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>甲</p><p>下一章</p><p>上一章！</p><p>返回目录</p>')),
+    ['甲', '下一章', '上一章！', '返回目录']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>甲</p><h2>禁止访问</h2><p>丁</p>')), ['甲', '禁止访问', '丁']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>甲</p><p>下一章</p>\n<img> <img src="javascript:void(0)">')), ['甲']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>下一章</p><img>丁')), ['下一章', '丁']);
+  assert.deepEqual(chapterOrder(chapterPage('<p>下一章</p><img><h1>丁</h1>')), ['下一章', '丁']);
+  assert.deepEqual(chapterOrder(chapterPage(`<p>上一章</p><img>${firstImage}`)), ['上一章', chapterImage]);
+  assert.deepEqual(readBlocks(await fixture('chapter-2')).map((block) => block.text),
+    ['旧船票背面的墨迹已经晕开，只留下返航日期。', '她把票根夹进航海日志，听见码头传来第二声汽笛。']);
+  for (const body of ['', '<p> \n&nbsp;　</p>', '<h1>甲</h1>', '<div id="title">甲</div>',
+    '<div class="chapter-heading"><p>甲</p></div>', '<nav>下一章</nav>', '<p>上一章</p>', '<p>下一章</p><img>',
+    '<a href="10005.htm">下一章</a>', '<ul class="x contentdp"><li>目录</li></ul>']) {
+    assert.equal(classifyChapter(chapterPage(body)), 'empty-content');
+    assert.throws(() => readBlocks(chapterPage(body)), /EMPTY_SOURCE_RESPONSE/);
+  }
+});
+
+test('chapter binds the balanced visible container, never an earlier pseudo-container', () => {
+  const fake = '<div id="content">伪</div>';
+  const prefix = `<!--${fake}--><script>${fake}</script><style>${fake}</style><nav>${fake}</nav>` +
+    `<template><template>${fake}</template><div class="chapter-content">伪</div>` +
+    `<script>window._cf_chl_opt = {}</script></template><noscript>${fake}</noscript>` +
+    `<div id="top">${fake}</div><div id="contentdp">${fake}</div><div data-id="content">伪</div>` +
+    `<div title="x id='content'">伪</div><div class="mycontent">伪</div>`;
+  for (const identity of ['id="content"', 'class="main contentmain other"', 'class="chapter-content"']) {
+    const html = `<html><body>${prefix}<div ${identity}><div>甲</div><div>乙</div>丙` +
+      '<ul class="contentdp"><li><ul><li>上一章</li></ul></li></ul>丁</div></body></html>';
+    assert.deepEqual(chapterOrder(html), ['甲', '乙', '丙 丁']);
+  }
+  for (const html of [`<html><body>${prefix}</body></html>`, chapterPage('甲').replace('</html>', ''),
+    chapterPage('甲<div>乙'), chapterPage(firstImage).replace('</div>', ''), chapterPage('甲').replace('</body>', ''),
+    chapterPage('甲<script>'), chapterPage('甲<!--')]) {
+    assert.equal(classifyChapter(html), 'malformed');
+    assert.throws(() => readBlocks(html), /MALFORMED_SOURCE_RESPONSE/);
+  }
+});
+
+test('chapter wrapper metadata is not body evidence and cannot mask a gate', () => {
+  const wrapper = (body) => `<html><body><div id="contentmain"><h1 id="title">甲</h1>` +
+    `<div class="extra article-meta"><span>作者：乙</span>${firstImage}</div>${body}</div></body></html>`;
+  assert.equal(classifyChapter(wrapper('')), 'empty-content');
+  assert.throws(() => readBlocks(wrapper('')), /EMPTY_SOURCE_RESPONSE/);
+  assert.equal(classifyChapter(wrapper('权限不足')), 'access-denied');
+  const nested = '<div id="article-meta"><div class="content">伪</div></div>';
+  assert.equal(classifyChapter(wrapper(nested)), 'empty-content');
+  assert.deepEqual(chapterOrder(wrapper(`${nested}<div id="content">丙</div>`)), ['丙']);
+  assert.equal(classifyChapter(wrapper('<div class="article-meta"><form action="/login.php"></form></div>')), 'session-required');
+  assert.deepEqual(chapterOrder(wrapper('<div class="article-meta-note">丙</div>')), ['丙']);
+  const dialogue = '<div id="content">正文里的提示是“<span class="error">权限不足</span>”，他继续往下看。</div>';
+  assert.deepEqual(chapterOrder(wrapper(dialogue)), ['正文里的提示是“权限不足”，他继续往下看。']);
+  assert.deepEqual(chapterOrder(wrapper(dialogue + nested)), ['正文里的提示是“权限不足”，他继续往下看。']);
+  assert.deepEqual(chapterOrder(chapterPage('丙', '', '<div class="article-meta"><p>权限不足</p></div>')), ['丙']);
+  assert.deepEqual(chapterOrder(wrapper(`<div title="甲 > 乙" id="content">丙${firstImage}丁</div>尾`)),
+    ['丙', chapterImage, '丁']);
+});
+
+test('chapter selection excludes hidden subtrees without treating attribute values as hidden flags', () => {
+  const hidden = '<div class="chapter-content" hidden>伪</div>' +
+    '<section HIDDEN="false"><section><div id="content">伪</div></section></section>';
+  const visible = `<div title="not hidden here" data-hidden="true" data-state = hidden id="content">甲<span hidden>伪</span><br hidden>乙</div>`;
+  assert.deepEqual(chapterOrder(`<html><body>${hidden}${visible}</body></html>`), ['甲乙']);
+  const alone = `<html><body>${hidden}</body></html>`;
+  assert.equal(classifyChapter(alone), 'malformed');
+  assert.throws(() => readBlocks(alone), /MALFORMED_SOURCE_RESPONSE/);
+});
+
+test('static chapter navigation is neither prose nor evidence of a readable directory', () => {
+  const url = 'https://www.wenku8.net/novel/1/1234/10004.htm';
+  for (const prefix of ['', './', '../1234/', './previous/../']) {
+    const nav = `<a href="${prefix}index.htm">返回目录</a>`;
+    assert.equal(classifyChapter(chapterPage(nav), url), 'empty-content');
+    assert.throws(() => readBlocks(chapterPage(nav)), /EMPTY_SOURCE_RESPONSE/);
+    const next = `<a href="${prefix}10005.htm">下一章</a>`;
+    const one = chapterPage(`甲${nav}${next}`);
+    assert.equal(classifyChapter(one, url), 'ok');
+    assert.deepEqual(readBlocks(one).map((block) => block.text), ['甲']);
+    const directory = chapterPage(`甲${next}<a href="${prefix}10006.htm">丙</a>`);
+    assert.equal(classifyChapter(directory, url), 'malformed');
+    assert.throws(() => readBlocks(directory), /MALFORMED_SOURCE_RESPONSE/);
+  }
+  for (const path of ['/novel/1/1234/', '../1234/']) {
+    const link = (id) => `<a href="${path}${id}.htm?__cf_chl_tk=abc">乙</a>`;
+    assert.deepEqual(chapterOrder(chapterPage(`甲${link('10005')}`)), ['甲']);
+    const directory = chapterPage(`甲${link('10005')}${link('10006')}`);
+    assert.equal(classifyChapter(directory, url), 'malformed');
+    assert.throws(() => readBlocks(directory), /MALFORMED_SOURCE_RESPONSE/);
+  }
+  for (const wrong of [url.replace('1234', '1235'), url.replace('10004', '10005')]) {
+    assert.equal(classifyChapter(chapterPage('甲'), wrong), 'malformed');
+  }
+});
+
+test('chapter checks the complete gate message, final target and late structural evidence', () => {
+  for (const [body, verdict] of [
+    ['<p>403</p><p>Access denied</p>', 'access-denied'], ['<p>Just a</p><p>moment...</p>', 'verification-required'],
+    ['<h1>标题</h1>权限<br>不足', 'access-denied'], ['<p>请先登录</p>', 'session-required'],
+    ['<p>请先<a href="/login.php">登录</a></p>', 'session-required'],
+    ['<p>Access <a href="/login.php">denied</a></p>', 'access-denied'],
+    ['<p>请先</p><a href="/login.php"><b>登录</b></a>后继续', 'session-required'],
+    ['<div id="title">甲</div><p>会话已过期</p>', 'session-expired'], ['<p>操作太频繁</p>', 'rate-limited'],
+  ]) {
+    assert.equal(classifyChapter(chapterPage(body)), verdict);
+    assert.throws(() => readBlocks(chapterPage(body)), /MALFORMED_SOURCE_RESPONSE/);
+  }
+  const valid = `<p>甲</p>${firstImage}`;
+  assert.deepEqual(chapterOrder(chapterPage('<p>403</p><p>Access denied</p><p>丁</p>')), ['403', 'Access denied', '丁']);
+  assert.deepEqual(chapterOrder(chapterPage(`${valid}<a href="/login.php">用户登录</a>`)), ['甲', chapterImage]);
+  assert.deepEqual(chapterOrder(chapterPage('<p>正文</p><a href="/login.php">用户登录</a>')), ['正文']);
+  assert.deepEqual(chapterOrder(chapterPage(`禁止访问${firstImage}`)), ['禁止访问', chapterImage]);
+  for (const [html, verdict] of [
+    [chapterPage(`${valid}<form action="/login.php"></form>`), 'session-required'],
+    [chapterPage(valid, '', '<form name="loginform"></form>'), 'session-required'],
+    [chapterPage('甲', '', '<form title="A > B" action="/login.php"><input type="password"></form>'), 'session-required'],
+    [chapterPage(valid, '', '<div class="article-meta"><p role="alert">权限不足</p></div>'), 'access-denied'],
+    [chapterPage(valid, '', '<div role="alert"><span class="article-meta">权限不足</span></div>'), 'access-denied'],
+    [chapterPage('moment...', '<div class="article-meta">作者：乙</div><div role="alert">Just a ', '</div>'), 'verification-required'],
+    [chapterPage('moment...', '<div role="alert">Just a ', '</div>'), 'verification-required'],
+    [chapterPage(valid, '', '<span role="alert">请先<span class="article-meta">登录</span></span>'), 'session-required'],
+    [chapterPage('甲', '<div class="article-meta"><p title="A > B" role="alert">请先登录</p></div>'), 'session-required'],
+    [chapterPage(valid, '', '<script>window._cf_chl_opt = {}</script>'), 'verification-required'],
+    [chapterPage(valid, '', '<div id="challenge-stage"></div>'), 'verification-required'],
+    [chapterPage(valid, '<title>Just a moment...</title>'), 'verification-required'],
+    [chapterPage(valid, '', '<p role="alert">权限不足</p>'), 'access-denied'],
+    [chapterPage(`${valid}<a href="10005.htm">乙</a><a href="/modules/article/reader.php?cid=10006&amp;aid=1234">丙</a>`), 'malformed'],
+  ]) {
+    assert.equal(classifyChapter(html), verdict);
+    assert.throws(() => readBlocks(html), /MALFORMED_SOURCE_RESPONSE/);
+  }
+  assert.equal(classifyChapter(chapterPage(valid), 'https://www.wenku8.net/login.php'), 'session-required');
+  for (const url of [chapterUrl.replace('1234', '1235'), chapterUrl.replace('10004', '10005'), `${chapterUrl}&other=1`]) {
+    assert.equal(classifyChapter(chapterPage(valid), url), 'malformed');
+  }
 });
 
 test('request builders use live Wenku8 routes and admit cacheable reads while keeping update checks and remote-library mutations network-only', () => {

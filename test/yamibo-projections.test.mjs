@@ -489,10 +489,27 @@ test('floorless original does not relax owner identity, supplied floor evidence 
   ]) failure(yamibo.parseForumBoundaryV1(alter(response, mutate), `${pageUrl()}&authorid=2468`, request), 'incomplete');
 });
 
+test('Unfinished UI anchors cannot swallow neighboring starts or split an explicit inline end label', async () => {
+  const raw = alter(await threadFixture(1), (v) => {
+    const ui = '<a title=">" class="post-actions" href="#pid9002">Menu';
+    v.postlist[0].message = '<a href="#pid9001">Start</a><a href="#pid9005">Unfinished' + ui +
+      '<blockquote><a href="#pid9006">Quoted</a></blockquote><a href="#pid9004">Next</a>' +
+      '<a href="#pid9003">正文<span class="pstatus"></span>完结</a>' + ui;
+  });
+  const page = yamibo.parseForumPageV3(raw, pageUrl(), forumRequest());
+  assert.deepEqual(page.candidates.map((c) => c.startPid), ['9001', '9004']);
+  assert.deepEqual(yamibo.parseDirectory(raw, tid, 'forumCatalogue').chapters.map((c) => c.title), ['Start', 'Next']);
+  const filtered = alter(raw, (v) => { v.postlist = v.postlist.filter((p) => p.authorid === '2468'); });
+  const request = accountRequest({ remoteBookId: tid, threadId: tid, ownerId: '2468', ownerPage: 1 });
+  const end = yamibo.parseForumBoundaryV1(filtered, `${pageUrl()}&authorid=2468`, request);
+  assert.equal(end.kind, 'explicitEnd'); assert.equal(end.lastPid, '9003');
+});
+
 test('reliable explicit end link wins without inventing a filtered total or catalogue start', async () => {
   const raw = alter(await threadFixture(1), (v) => {
     delete v.postlist[0].number;
-    v.postlist[0].message += '<a href="forum.php?mod=redirect&goto=findpost&ptid=86420&pid=9004">正文已完结</a>';
+    v.postlist[0].message += '<!-- <a href="#pid9002">全文完</a> --><span title="<a href=\'#pid9003\'>全文完</a>"></span>' +
+      '<a title="1 > 0" href="forum.php?mod=redirect&goto=findpost&ptid=86420&pid=9004">正文已完结</a>';
   });
   const filtered = alter(raw, (v) => { v.postlist = v.postlist.filter((p) => p.authorid === '2468'); });
   const request = accountRequest({ requestId: 'boundary-explicit', remoteBookId: tid, threadId: tid, ownerId: '2468', ownerPage: 1 });
@@ -693,6 +710,7 @@ test('Post order is independent exact chronology for all authors and valid unkno
   const withoutImage = yamibo.parseForumPageV3(omittedImage, pageUrl(), forumRequest());
   assert.deepEqual(withoutImage.document.blocks.map((post) => post.postId), [pids[0], pids[1], pids[3]]);
   assert.deepEqual(withoutImage.postOrder, ['2', '10', '9007199254740993']);
+  assert(!serialize(withoutImage.document).includes('javascript:'));
 });
 
 test('Reordered full first window preserves raw listed-second catalogue provenance and authored link order', async () => {
@@ -940,6 +958,91 @@ test('Forum attachment rows retain four plain relative images only in admitted p
   assert.deepEqual(legacy.blocks.map((post) => [post.postId, post.blocks.map((block) => block.kind)]), result.document.blocks.map((post) => [post.postId, post.blocks.map((block) => block.kind)]));
 });
 
+test('Long equivalent mobile strings preserve all twenty posts and exact scoped attachment order', async () => {
+  const base = alter(await visibleWindow(Array.from({ length: 20 }, (_, i) => i + 1), '83'), (v) => {
+    v.postlist[0].message = 'Intro "}][{\\"';
+    v.postlist[0].attachments = 'RAW';
+    v.postlist[0].nested = { attachments: { 2: {}, 10: {} } };
+    v.postlist[18].message = 'LONG';
+  });
+  const images = ['10', '2', '3'].map((key) => imageAttachment(key, '9301', key === '3' ? '10.jpg' : `${key}.jpg`));
+  const raw = base.replace('"attachments":"RAW"', `"att\\u0061chments":{"1\\u0030":${serialize(images[0])},"2":${serialize(images[1])},"3":${serialize(images[2])}}`)
+    .replace(/}$/, ',"decoy":{"Variables":{"postlist":[{"attachments":{"2":{},"10":{}}}]}}}');
+  const tail = 'a'.repeat(279233 - 6 * 33368 - 2 * 3593);
+  const long = '一'.repeat(33368) + '/'.repeat(3593) + tail;
+  const urls = ['10', '2'].map((id) => `${origin}/data/attachment/forum/${id}.jpg`);
+  const expected = JSON.parse(base).Variables.postlist.map((post, index) => [post.pid, index + 1, index === 18 ? long : post.message.replace(/<\/?p>/g, '')]);
+  let previous;
+  for (const literal of [0, 438, 439, 33368]) {
+    const encoded = '一'.repeat(literal) + '\\u4e00'.repeat(33368 - literal) + '\\/'.repeat(3593) + tail;
+    const wire = raw.replace('LONG', encoded) + ' '.repeat(literal * 3);
+    for (const operation of ['detail', 'directory', 'chapter']) {
+      assert.equal(yamibo.classifyPage(wire, pageUrl(), operation, tid, `thread-${tid}-page-1`), 'ok');
+    }
+    assert.equal(yamibo.parseDetailV2(wire, tid).summary.cover.url, urls[0]);
+    assert.deepEqual(yamibo.parseDirectory(wire, tid, 'forumCatalogue').chapters.map((c) => c.chapterId),
+      [1, 2, 3, 4, 5].map((n) => `thread-${tid}-page-${n}`));
+    const page = yamibo.parseForumPageV3(wire, pageUrl(), forumRequest());
+    assert.equal(page.threadId, tid);
+    assert.deepEqual(page.document.blocks.map((post) => [post.postId, post.floor, post.blocks[0].text]), expected);
+    assert.deepEqual(page.document.blocks[0].blocks.slice(1).map((b) => b.resource.url), urls);
+    assert.equal(page.coverEvidence.resource.url, urls[0]);
+    assert.deepEqual(page.postOrder, expected.map(([pid]) => pid));
+    if (previous) assert.deepEqual(page, previous);
+    previous = page;
+  }
+});
+
+test('Mobile keys and values reject malformed escapes, scoped duplicates and unpaired surrogates at the depth boundary', async () => {
+  const base = await visibleWindow([1], '0');
+  const withExtra = (extra) => base.replace(/}$/, `,"extra":${extra}}`);
+  const page = (extra) => yamibo.parseForumPageV3(withExtra(extra), pageUrl(), forumRequest());
+  for (const value of ['\\ud800', '\\udfff', '\ud800', '\udfff', '\\u12xx', '\\v', 'a\tb', '\\ud800\\u0041']) {
+    failure(page(`"${value}"`), 'malformed');
+    failure(page(`{"${value}":true}`), 'malformed');
+  }
+  for (const extra of ['{"a":false,"\\u0061":1}', '{"𠀀":0,"\\ud840\\udc00":null}', '[1,]', '01']) {
+    failure(page(extra), 'malformed');
+    assert.equal(yamibo.classifyPage(withExtra(extra), pageUrl(), 'detail', tid), 'malformed');
+  }
+  const extra = '[{"a":"\\ud840\\udc00"},{"\\u0061":"𠀀"}]';
+  assert.deepEqual(page('['.repeat(13) + extra + ']'.repeat(13)), yamibo.parseForumPageV3(base, pageUrl(), forumRequest()));
+  failure(page('['.repeat(14) + extra + ']'.repeat(14)), 'capped');
+});
+
+test('Mobile runtime faults escape classification and projection even when their text resembles business errors', async () => {
+  const response = await visibleWindow([1], '0');
+  const parse = JSON.parse;
+  for (const fault of [new RangeError('MALFORMED_SOURCE_RESPONSE'), new Error('TSUYOMI_PROJECTION:login-required')]) {
+    try {
+      JSON.parse = () => { throw fault; };
+      assert.throws(() => yamibo.classifyPage(response, pageUrl(), 'detail', tid), (error) => error === fault);
+      assert.throws(() => yamibo.parseForumPageV3(response, pageUrl(), forumRequest()), (error) => error === fault);
+      assert.throws(() => yamibo.parseDetailV2(response, tid), (error) => error === fault);
+    } finally { JSON.parse = parse; }
+    assert.equal(yamibo.classifyPage(response, pageUrl(), 'detail', tid), 'ok');
+  }
+});
+
+test('Large canonical pages retain independently computed UTF-8 content and navigation digests', async () => {
+  const base = await visibleWindow(Array.from({ length: 20 }, (_, i) => i + 1), '19');
+  const hash = (value) => createHash('sha256').update(serialize(value)).digest('hex');
+  for (const length of [228627, 228628]) {
+    const lines = Array.from({ length: 200 }, (_, i) => '𠀀éa' + '文'.repeat(Math.floor(length / 200) + Number(i < length % 200) - 3));
+    const raw = alter(base, (v) => v.postlist.forEach((post, i) => {
+      post.message = lines.slice(i * 10, i * 10 + 10).map((line) => `<p>${line}</p>`).join('');
+    }));
+    const page = yamibo.parseForumPageV3(raw, pageUrl(), forumRequest());
+    const chapter = yamibo.parseChapterV2(raw, tid, `thread-${tid}-page-1`, '');
+    for (const document of [page.document, chapter]) {
+      assert.deepEqual(document.blocks.flatMap((post) => post.blocks.map((b) => b.text)), lines);
+      const digest = hash(document.blocks);
+      assert.equal(document.contentDigest, digest);
+      assert.equal(document.revision, `sha256:${digest}`);
+    }
+    assert.equal(page.navigation.revision, `sha256:${hash(['forum-navigation-v1', sourceId, tid, tid, '2468', 1, 20])}`);
+  }
+});
 test('Forum raw attachment member order preserves mixed-range keys first cover and deduplication', async () => {
   const keys = ['8102', '8101', '4294967295', '3', '9007199254740991', '1'];
   const base = alter(await threadFixture(1), (v) => {
@@ -953,6 +1056,43 @@ test('Forum raw attachment member order preserves mixed-range keys first cover a
   assert.deepEqual(result.document.blocks[0].blocks.filter((block) => block.kind === 'image').map((block) => block.resource?.url), expected);
   assert.equal(yamibo.parseDetail(response, tid).summary.coverUrl, expected[0]);
   assert.deepEqual(yamibo.parseChapter(response, tid, `thread-${tid}-page-1`, '').blocks[0].blocks.filter((block) => block.kind === 'image').map((block) => block.url), expected);
+});
+
+test('Excluded images and foreign attachments neither invent PIDs nor drop readable peers', async () => {
+  const base = await threadFixture(1);
+  for (const message of ['', '<div class="signature"><img src="/sig.png"></div>', '<!--<img src="/hidden.png">-->']) {
+    const raw = alter(base, (v) => {
+      const post = v.postlist[2]; post.message = message;
+      if (!message) post.attachments = { 41: imageAttachment('41', '9001', 'foreign.png') };
+    });
+    const page = yamibo.parseForumPageV3(raw, pageUrl(), forumRequest());
+    assert.deepEqual(page.document.blocks.map((post) => post.postId), ['9001', '9002']);
+    assert.deepEqual(page.postOrder, ['9001', '9002']);
+    assert(!page.postPresentation.some((post) => post.postId === '9003'));
+    failure(yamibo.parseForumPageV3(raw, pageUrl(), postRequest('9003', 1)), 'empty-content');
+  }
+});
+
+test('Rejected attachment-only PID remains an exact alias and exclusive delimiter, never readable content', async () => {
+  const reject = (post) => {
+    post.message = '[attachimg]41[/attachimg]';
+    post.attachments = { 41: { aid: '41', pid: post.pid, tid, isimage: '1', url: `${origin}/`, attachment: 'bad.png', readperm: '1' } };
+  };
+  const raw = alter(await threadFixture(1), (v) => {
+    v.postlist[0].message = ['9001', '9003'].map((pid) => `<a href="forum.php?mod=viewthread&tid=${tid}&page=1&pid=${pid}">Chapter ${pid}</a>`).join('');
+    reject(v.postlist[2]);
+  });
+  for (const request of [forumRequest(), postRequest('9003', 1)]) {
+    const page = yamibo.parseForumPageV3(raw, pageUrl(), request);
+    assert.deepEqual(page.postOrder, ['9001', '9002', '9003']);
+    assert.equal(page.candidates[0].nextStartPid, '9003');
+    assert(page.navigation.catalogueEntries.some((entry) => entry.selectionRole === 'alias' && entry.postId === '9003'));
+    assert.deepEqual(page.document.blocks[2].blocks, [{ id: 'post-9003-body-1', kind: 'divider' }]);
+    assert.deepEqual(page.document.anchors[2], { id: 'pid9003', blockId: 'post-9003', codePointOffset: 0 });
+  }
+  const empty = alter(raw, (v) => v.postlist.forEach(reject));
+  assert.equal(yamibo.classifyPage(empty, pageUrl(), 'chapter', tid, `thread-${tid}-page-1`), 'empty-content');
+  failure(yamibo.parseForumPageV3(empty, pageUrl(), forumRequest()), 'empty-content');
 });
 
 test('Forum attachment placement deduplicates inline images and never promotes excluded signature references', async () => {
@@ -1519,6 +1659,28 @@ test('Quote and UI marker substrings exclude anchors themselves and nested ances
   const result = yamibo.parseForumPageV3(response, pageUrl(), forumRequest());
   assert.equal(result.candidatesComplete, true);
   assert.deepEqual(result.candidates.map((entry) => entry.label), ['Chapter A', 'Chapter B']);
+});
+
+test('Inert first-floor links cannot preempt a second owner manifest or supply physical aliases', async () => {
+  const fake = '<a href="forum.php?mod=viewthread&tid=86420&page=1&pid=9001">Wrong source</a>';
+  const response = alter(await threadFixture(1), (v) => {
+    v.postlist[0].message = '<p>Owner introduction.</p>' +
+      `<div title=">" class="quote"><div title="</div>">Quoted text</div><!-- </div> -->${fake}</div>` +
+      `<section title='>' id='UserSignature'><script>const end = "</section>";</script>${fake}</section>` +
+      `<span title='${fake}'></span><template>${fake}</template><!-- <div class="quote">${fake} -->`;
+    v.postlist[1].authorid = v.thread.authorid; v.postlist[1].author = v.thread.author;
+    v.postlist[1].message = `<a title='>' class='post-actions' href='#pid9003'>Wrong label</a>` +
+      `<a title=" class='signature' >" href="forum.php?mod=viewthread&tid=86420&page=1&pid=9003"><b title="</a>">Real chapter</b></a>` +
+      '<a href="#pid9004">Next chapter</a>';
+  });
+  const page = yamibo.parseForumPageV3(response, pageUrl(), forumRequest());
+  assert.equal(page.catalogueSource.kind, 'declaredFloorTwo');
+  assert.deepEqual(page.candidates.map(({ startPid, label, provenancePostId }) => [startPid, label, provenancePostId]),
+    [['9003', 'Real chapter', '9002'], ['9004', 'Next chapter', '9002']]);
+  assert.deepEqual(page.navigation.catalogueEntries.filter((entry) => entry.selectionRole === 'alias').map(({ postId, label }) => [postId, label]), [['9003', 'Real chapter']]);
+  assert(page.document.blocks[0].blocks.some((block) => block.kind === 'quote' && block.text === 'Quoted text'));
+  assert.deepEqual(yamibo.parseDirectory(response, tid, 'forumCatalogue').chapters.map(({ chapterId, title }) => [chapterId, title]),
+    [['candidate-9003', 'Real chapter'], ['candidate-9004', 'Next chapter']]);
 });
 
 test('Quoted/reply/foreign/conflicting links never nominate owner candidates', async () => {

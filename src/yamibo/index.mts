@@ -8,7 +8,8 @@ type SearchRequest = {
 type Filter = { id: string; label: string; scope: 'common' | 'source'; options: Array<{ value: string; label: string }>; defaultValue: string };
 type NetworkRequest = { url: string; method: 'GET'; headers: Record<string, string>; decode: 'auto'; cache: 'network-only' | 'default'; query?: Array<{ name: string; value: string }>; queryEncoding?: 'utf-8'; referrerUrl?: string };
 type Summary = { sourceId: string; remoteBookId: string; title: string; author: string | null; coverUrl: string | null; canonicalUrl: string; authorReference?: { sourceId: string; id: string | null; name: string } };
-const fail = (code: string): never => { throw new Error(code); };
+class SourceFailure extends Error {}
+const fail = (code: string): never => { throw new SourceFailure(code); };
 const invalid = (): never => fail('TSUYOMI_SEARCH_INVALID_INPUT');
 const expired = (): never => fail('TSUYOMI_SEARCH_CURSOR_EXPIRED');
 const malformed: () => never = () => fail('MALFORMED_SOURCE_RESPONSE');
@@ -49,10 +50,17 @@ const utf8Bytes = (s: string): number => {
   for (const point of s) { const cp = point.codePointAt(0)!; if (cp >= 0xd800 && cp <= 0xdfff) return 1025; count += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
   return count;
 };
+const pointEnd = (value: string, maximum: number): number => {
+  if (value.length <= maximum) return value.length;
+  let end = 0;
+  while (end < value.length && maximum-- > 0) end += value.codePointAt(end)! > 0xffff ? 2 : 1;
+  return end;
+};
+const tooLong = (value: string, maximum: number): boolean => pointEnd(value, maximum) < value.length;
 const validate = (r: SearchRequest): void => {
   if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join(',') !== 'authorId,cursor,filters,kind,requestId,schemaVersion,sourceId,value' ||
       r.schemaVersion !== 1 || r.sourceId !== SOURCE_ID || typeof r.requestId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(r.requestId) ||
-      !KINDS.includes(r.kind) || typeof r.value !== 'string' || !r.value.trim() || [...r.value].length > 512 || /[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(r.value) ||
+      !KINDS.includes(r.kind) || typeof r.value !== 'string' || !r.value.trim() || tooLong(r.value, 512) || /[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(r.value) ||
       !(r.authorId === null || typeof r.authorId === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(r.authorId)) ||
       !r.filters || typeof r.filters !== 'object' || Array.isArray(r.filters) || Object.keys(r.filters).length > 16 ||
       !(r.cursor === null || typeof r.cursor === 'string' && r.cursor.length > 0 && utf8Bytes(r.cursor) <= 1024)) invalid();
@@ -93,7 +101,7 @@ const sameOriginPath = (value: string): string | null => {
 };
 const queryValue = (url: string, key: string): string | null => {
   const m = new RegExp(`(?:[?&])${key}=([^&#]*)`).exec(entity(url));
-  if (!m) return null; try { return decodeURIComponent((m[1] ?? '').replace(/\+/g, ' ')); } catch { return null; }
+  if (!m) return null; try { return decodeURIComponent((m[1] ?? '').replace(/\+/g, ' ')); } catch (error) { if (error instanceof URIError) return null; throw error; }
 };
 const DENIAL_TEXT = /(?:(?:HTTP\s+)?403\s*[-:]?\s*)?(?:access denied|permission denied|forbidden)|禁止[访訪][问問]|[访訪][问問]被拒[绝絕]|拒[绝絕](?:存取|[访訪][问問])|[权權]限不足|(?:您|你)?(?:[没沒]有[权權]限|[无無][权權])(?:[访訪][问問](?:(?:此|[该該]|本)?(?:[页頁]面|[内內]容|版[块塊]))?)?/i;
 const denialLabel = (value: string): boolean => {
@@ -211,7 +219,7 @@ const pageResult = (r: SearchRequest, items: Summary[], nextCursor: string | nul
 type DomainError = { kind: 'error'; code: 'invalid-input' | 'cursor-expired' | 'rate-limited' };
 const domain = <T,>(operation: () => T): T | DomainError => {
   try { return operation(); } catch (error) {
-    if (!(error instanceof Error)) throw error;
+    if (!(error instanceof SourceFailure)) throw error;
     const codes: Record<string, DomainError['code']> = { TSUYOMI_SEARCH_INVALID_INPUT: 'invalid-input', TSUYOMI_SEARCH_CURSOR_EXPIRED: 'cursor-expired', TSUYOMI_SEARCH_RATE_LIMITED: 'rate-limited' };
     const code = codes[error.message]; if (!code) throw error; return { kind: 'error', code };
   }
@@ -257,7 +265,7 @@ const articleTitle = (title: string): { title: string; tags: string[] } => {
   const listCore = titleCore.replace(/[\s《》〈〉「」『』"'“”‘’—–\-·•:：,，.。;；!！?？\/\\|_+~…]/g, '');
   // Keep short/numbered suffix-only remnants ambiguous rather than erasing a name.
   const partOnly = /^(?:第?[0-9０-９零〇一二两兩三四五六七八九十百千万萬上下中]+(?:部分|部|卷|章|篇|集|季|话|話|回)?|[0-9０-９]+)$/;
-  const substantive = (value: string): boolean => [...value].length >= 4 && !partOnly.test(value);
+  const substantive = (value: string): boolean => tooLong(value, 3) && !partOnly.test(value);
   const hasListArticle = substantive(listCore);
   const labels = [...title.matchAll(brackets)].filter((match) => topLevelBrackets.has(match.index!) &&
     !articleNames.some((name) => match.index! >= name.index! && match.index! < name.index! + name[0].length));
@@ -350,7 +358,7 @@ const authorFrom = (html: string): { name: string; id: string } | null => {
   for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const href = attr(m[1] ?? '', 'href'); if (!href) continue; const path = sameOriginPath(href); if (!path) continue;
     const id = /^\/space-uid-(\d{1,20})\.html/.exec(path)?.[1] ?? (/^\/home\.php\?/.test(path) && queryValue(path, 'mod') === 'space' ? queryValue(path, 'uid') : null);
-    const name = text(m[2] ?? ''); if (id && /^\d{1,20}$/.test(id) && name && [...name].length <= 256) return { name, id };
+    const name = text(m[2] ?? ''); if (id && /^\d{1,20}$/.test(id) && name && !tooLong(name, 256)) return { name, id };
   }
   return null;
 };
@@ -395,32 +403,10 @@ const timestamp = (value: unknown): string | null => {
   const s = scalar(value); if (!/^\d{1,11}$/.test(s) || Number(s) <= 0) return null;
   const d = new Date(Number(s) * 1000); return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 };
-// JSON.parse reorders integer-looking object keys. Preserve only raw attachment
-// member order, which controls loose-image placement and first-cover selection.
-const attachmentKeyOrders = (response: string): Map<number, string[]> => {
-  type Frame = { key: string | null; property: string | null; postIndex: number | null; postList: boolean; nextPost: number; keys?: string[] };
-  const stack: Frame[] = []; const orders = new Map<number, string[]>();
-  const tokens = /"(?:\\.|[^"\\])*"|[{}\[\]]/g;
-  for (let match = tokens.exec(response); match; match = tokens.exec(response)) {
-    const token = match[0]; const parent = stack[stack.length - 1];
-    if (token === '{' || token === '[') {
-      const postIndex = parent?.postList && token === '{' ? parent.nextPost++ : parent?.postIndex ?? null;
-      const key = parent?.property ?? null;
-      stack.push({ key, property: null, postIndex, nextPost: 0,
-        postList: token === '[' && key === 'postlist' && parent?.key === 'Variables',
-        ...(token === '{' && key === 'attachments' && postIndex !== null && stack[stack.length - 2]?.postList ? { keys: [] } : {}) });
-    } else if (token === '}' || token === ']') {
-      const frame = stack.pop(); if (frame?.keys && frame.postIndex !== null) orders.set(frame.postIndex, frame.keys);
-    } else if (parent) {
-      let next = tokens.lastIndex; while (next < response.length && /\s/.test(response[next]!)) next++;
-      if (response[next] === ':') { const key = JSON.parse(token) as string; parent.property = key; parent.keys?.push(key); }
-    }
-  }
-  return orders;
-};
-const threadVariables = (response: string): JsonRecord => {
+type MobileData = { variables: JsonRecord; orders: Map<number, string[]> };
+const threadVariables = (response: string): MobileData => {
   if (!response.trimStart().startsWith('{')) { ensure(response); malformed(); }
-  const envelope = mobileEnvelope(response, 4194304); const failure = mobileFailure(envelope);
+  const { envelope, orders } = mobileEnvelope(response, 4194304); const failure = mobileFailure(envelope);
   if (failure) {
     if (failure === 'login-required' || failure === 'session-expired') fail('SESSION_REQUIRED');
     if (failure === 'verification-required') fail('VERIFICATION_REQUIRED');
@@ -429,11 +415,11 @@ const threadVariables = (response: string): JsonRecord => {
     if (failure === 'unsupported') projectionError(failure);
     malformed();
   }
-  return record(envelope.Variables);
+  return { variables: record(envelope.Variables), orders };
 };
-const readThread = (response: string, remoteBookId: string, expectedPage: number, variables?: JsonRecord) => {
+const readThread = (response: string, remoteBookId: string, expectedPage: number, mobile?: MobileData) => {
   if (!/^\d{1,20}$/.test(remoteBookId)) fail('INVALID_BOOK_ID');
-  variables ??= threadVariables(response);
+  const { variables, orders } = mobile ?? threadVariables(response);
   const thread = record(variables.thread);
   if (numericId(thread.tid) !== remoteBookId) fail('CHAPTER_IDENTITY_MISMATCH');
   // The site omits `Variables.page` on later physical pages. The requested page is then admitted
@@ -443,11 +429,10 @@ const readThread = (response: string, remoteBookId: string, expectedPage: number
   if (page !== expectedPage) fail('CHAPTER_IDENTITY_MISMATCH');
   // A page without the server's owner identity must never infer ownership from names.
   const ownerId = numericId(thread.authorid); const title = text(scalar(thread.subject)); const author = text(scalar(thread.author));
-  if (!title || !author || [...title].length > 4096 || [...author].length > 256) malformed();
+  if (!title || !author || tooLong(title, 4096) || tooLong(author, 256)) malformed();
   const postlist = variables.postlist;
   if (!Array.isArray(postlist) || !postlist.length) return fail('EMPTY_SOURCE_RESPONSE');
   const seen = new Set<string>();
-  const attachmentOrders = postlist.some((value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'attachments')) ? attachmentKeyOrders(response) : null;
   const listed = postlist.map((value: unknown, index: number) => {
     const post = record(value);
     agreeingAliases(post.pid, post.id);
@@ -457,8 +442,8 @@ const readThread = (response: string, remoteBookId: string, expectedPage: number
     const floor = postFloor(post);
     if (floor === 1 && authorId !== ownerId) fail('CHAPTER_IDENTITY_MISMATCH');
     const authorName = text(scalar(post.author ?? post.username)) || (authorId === ownerId ? author : null);
-    if (authorName !== null && [...authorName].length > 1024) malformed();
-    return { raw: post, attachmentOrder: attachmentOrders?.get(index), pid, authorId, authorName, floor, createdAt: timestamp(post.dateline), message: post.message as string };
+    if (authorName !== null && tooLong(authorName, 1024)) malformed();
+    return { raw: post, attachmentOrder: orders.get(index), pid, authorId, authorName, floor, createdAt: timestamp(post.dateline), message: post.message as string };
   });
   // Reordering alone never proves a copy. Exclude a displaced outside floor only
   // when the other known rows independently cover the complete ordinary window.
@@ -525,30 +510,40 @@ const readingImageUrl = (src: string): string | null => {
   const normalized = src.startsWith('//') ? `https:${src}` : src.replace(/^http:\/\/bbs\.yamibo\.com\//, `${ORIGIN}/`);
   const media = /^(https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?)(\/.*)$/i.exec(entity(normalized));
   const path = media?.[2] ?? sameOriginPath(normalized);
-  if (!path || /[\\\s\u0000-\u001f\u007f#]|%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/i.test(path)) return null;
+  if (media && !/^https:\/\/(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?\.?(?::\d+)?$/i.test(media[1]!)) return null;
+  if (!path || /[\\\s\u0000-\u001f\u007f-\u009f#"<>^`{|}]|%(?![\da-f]{2})|%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)|^[^?]*[\[\]]/i.test(path)) return null;
   return `${media?.[1]?.replace(/^https:\/\//i, 'https://') ?? ORIGIN}${path}`;
 };
 const readingImageSource = (attributes: string): string | null => attr(attributes, 'zoomfile') ?? attr(attributes, 'file') ?? attr(attributes, 'data-original') ?? attr(attributes, 'src');
+const imageDimension = (value: string | null): number | null =>
+  value && /^\s*-?\d+\s*$/.test(value) ? Number(value) : null;
+const validDimensions = (width: number | null, height: number | null, minimum: number): boolean =>
+  (width === null || width >= minimum && width <= 100_000) && (height === null || height >= minimum && height <= 100_000) &&
+  (width === null || height === null || width * height <= 50_000_000);
 const readingImage = (attributes: string): ReadingImage | null => {
   const src = readingImageSource(attributes);
   if (!src || attr(attributes, 'smilieid') !== null || /smiley\/|avatar|noavatar|static\/image\/common\/|discuz|community/i.test(src)) return null;
-  const dimension = (name: string): number | null => { const s = attr(attributes, name); return s && /^[1-9]\d{0,5}$/.test(s) ? Number(s) : null; };
-  const width = dimension('width'), height = dimension('height');
-  if (width !== null && width <= 64 || height !== null && height <= 64) return null;
+  const width = imageDimension(attr(attributes, 'width')), height = imageDimension(attr(attributes, 'height'));
+  if (!validDimensions(width, height, 65)) return null;
   const url = readingImageUrl(src); if (url === null || url.length > 4096) return null;
-  return { url, altText: attr(attributes, 'alt')?.trim() || null, width, height };
+  const altText = attr(attributes, 'alt')?.trim() || null;
+  if (altText !== null && tooLong(altText, 4096)) return null;
+  return { url, altText, width, height };
 };
 const safeAttachmentSegments = (path: string): boolean => path.split('/').every((segment) => {
-  let decoded: string; try { decoded = decodeURIComponent(segment); } catch { return false; }
+  let decoded: string; try { decoded = decodeURIComponent(segment); } catch (error) { if (error instanceof URIError) return false; throw error; }
   return decoded !== '.' && decoded !== '..' && !/[\\/\s\u0000-\u001f\u007f?#:]/.test(decoded);
 });
-const readingAttachments = (value: unknown, pid: string, tid: string, order?: string[]): Map<string, ReadingImage> | undefined => {
+// A rejected image consumes its marker, unlike an unresolved non-image attachment.
+type ReadingAttachments = Map<string, ReadingImage | null>;
+const readingAttachments = (value: unknown, pid: string, tid: string, order?: string[]): ReadingAttachments | undefined => {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const object = record(value); const entries = (order ?? Object.keys(object)).map((key) => [key, object[key]] as const);
-  if (!entries.length) return undefined; if (entries.length > 5000) projectionError('capped');
-  const images = new Map<string, ReadingImage>();
-  for (const [aid, entry] of entries) {
+  const object = record(value);
+  if (!order?.length) return undefined; if (order.length > 5000) projectionError('capped');
+  const images: ReadingAttachments = new Map();
+  for (const aid of order) {
+    const entry = object[aid];
     if (!/^[1-9]\d{0,19}$/.test(aid) || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const attachment = record(entry);
     if (scalar(attachment.isimage) !== '1') continue;
@@ -556,59 +551,69 @@ const readingAttachments = (value: unknown, pid: string, tid: string, order?: st
       const supplied = attachment[name!];
       return supplied !== undefined && supplied !== null && supplied !== '' && scalar(supplied) !== expected;
     })) continue;
+    images.set(aid, null);
     // A public static image must not bypass a paid or read-permission attachment.
     if (['price', 'readperm'].some((name) => attachment[name] !== undefined && attachment[name] !== null && attachment[name] !== '' && scalar(attachment[name]) !== '0')) continue;
     const sourceBase = scalar(attachment.url); const base = readingImageUrl(sourceBase); const path = entity(scalar(attachment.attachment));
     if (!sourceBase || !base || !base.endsWith('/') || base.includes('?') || !safeAttachmentSegments(base.slice(base.indexOf('/', 'https://'.length))) || !path || path.startsWith('/') || !safeAttachmentSegments(path)) continue;
-    const dimension = (name: string): number | null => { const s = scalar(attachment[name]); return /^[1-9]\d{0,5}$/.test(s) ? Number(s) : null; };
-    if (['width', 'height'].some((name) => Number(scalar(attachment[name])) > 100000)) continue;
+    const width = imageDimension(scalar(attachment.width)), height = imageDimension(scalar(attachment.height));
+    if (!validDimensions(width, height, 1)) continue;
     const url = readingImageUrl(`${base}${path}`); if (url === null || url.length > 4096) continue;
-    images.set(aid, { url, altText: null, width: dimension('width'), height: dimension('height') });
+    images.set(aid, { url, altText: null, width, height });
   }
   return images;
 };
+// Consume comments and quoted attributes whole, including an unterminated tail.
+const commentPattern = /<!--[\s\S]*?(?:-->|$)/.source;
+const tagPattern = /<\/?([a-z][a-z0-9:_-]*)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^'"<>])*)(?:>|"[^"]*$|'[^']*$)/.source;
+const markupPattern = new RegExp(`${commentPattern}|${tagPattern}`, 'gi');
+const markupTokens = () => new RegExp(markupPattern);
+const referencePattern = new RegExp(`${tagPattern}|\\[(attach(?:img)?)\\]([1-9]\\d{0,19})\\[\\/\\3\\]`, 'gi');
+const bodyPattern = new RegExp(`${commentPattern}|${referencePattern.source}`, 'gi');
+const rawTextTags = ['script', 'style', 'noscript', 'textarea', 'title', 'iframe', 'xmp'];
 const elementEnd = (html: string, tag: string, start: number): { innerEnd: number; end: number } => {
   const target = tag.toLowerCase();
   if (/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(target)) return { innerEnd: start, end: start };
   // Raw-text contents are not HTML: a literal comment opener cannot hide their end tag.
-  if (['script', 'style', 'noscript'].includes(target)) {
+  if (rawTextTags.includes(target)) {
     const close = new RegExp(`</${target}\\s*>`, 'gi'); close.lastIndex = start;
     const match = close.exec(html); if (!match) return malformed();
     return { innerEnd: match.index, end: close.lastIndex };
   }
-  const pattern = /<!--[\s\S]*?(?:-->|$)|<\/?([a-z][a-z0-9]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi; pattern.lastIndex = start; let depth = 1;
+  const pattern = markupTokens(); pattern.lastIndex = start; let depth = 1;
   for (let m = pattern.exec(html); m; m = pattern.exec(html)) {
     const name = m[1]?.toLowerCase(); if (!name) continue;
     if (name !== target) {
-      if (!m[0].startsWith('</') && ['script', 'style', 'noscript'].includes(name)) {
-        const close = new RegExp(`</${name}\\s*>`, 'gi'); close.lastIndex = pattern.lastIndex;
-        if (!close.exec(html)) malformed(); pattern.lastIndex = close.lastIndex;
-      }
+      if (!m[0].startsWith('</') && rawTextTags.includes(name)) pattern.lastIndex = elementEnd(html, name, pattern.lastIndex).end;
       continue;
     }
+    // A new anchor implicitly ends an unfinished anchor, but does not belong to it.
+    if (target === 'a' && !m[0].startsWith('</')) return { innerEnd: m.index, end: m.index };
     if (m[0].startsWith('</')) depth--; else depth++;
     if (depth === 0) return { innerEnd: m.index, end: pattern.lastIndex };
   }
+  if (target === 'a') return { innerEnd: html.length, end: html.length };
   return malformed();
 };
 const quoteNames = ['quote', 'blockquote', 'reply_wrap', 'reply_content'];
 const signatureNames = ['signature', 'signatures', 'sign'];
 const excludedNames = [...signatureNames, 'pstatus', 'attach_info'];
-const readingBody = (html: string, pid: string, cover = false, attachments?: Map<string, ReadingImage>): ReadingBlock[] => {
+type PostMarkup = { tid: string; signature?: string; reply?: string | null; rejectedImage?: boolean };
+const readingBody = (html: string, pid: string, cover = false, attachments?: ReadingAttachments, markup?: PostMarkup): ReadingBlock[] => {
   const blocks: ReadingBlock[] = []; let index = 0; const seenImages = new Set<string>();
-  const appendImage = (image: ReadingImage | null): void => {
-    if (image && !seenImages.has(image.url)) { seenImages.add(image.url); blocks.push({ blockId: `post-${pid}-body-${++index}`, kind: 'image', ...image }); }
+  const appendImage = (image: ReadingImage): void => {
+    seenImages.add(image.url); blocks.push({ blockId: `post-${pid}-body-${++index}`, kind: 'image', ...image });
   };
   // References inside excluded quotes/signatures must not reappear as loose attachments.
   const referenced = new Set<string>(); const excludedImages = new Set<string>();
   const excludeReferences = (fragment: string): void => {
     if (!attachments?.size) return;
     // Inspect inert references only to prevent their resurrection as loose images.
-    for (const ref of fragment.matchAll(/<\/?([a-z][a-z0-9]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>|\[(attach(?:img)?)\]([1-9]\d{0,19})\[\/\3\]/gi)) {
+    for (const ref of fragment.matchAll(referencePattern)) {
       if (ref[3]) {
         referenced.add(ref[4]!); const image = attachments.get(ref[4]!);
         if (image) excludedImages.add(image.url);
-      } else if (ref[1]!.toLowerCase() === 'img' && !ref[0].startsWith('</')) {
+      } else if (ref[1]?.toLowerCase() === 'img' && !ref[0].startsWith('</')) {
         const src = readingImageSource(ref[2] ?? ''); const url = src ? readingImageUrl(src) : null;
         if (url) excludedImages.add(url);
       }
@@ -621,26 +626,36 @@ const readingBody = (html: string, pid: string, cover = false, attachments?: Map
   };
   const visit = (fragment: string, quoted: boolean, depth: number): void => {
     if (depth > 16) malformed();
-    const tags = /<!--[\s\S]*?(?:-->|$)|<\/?([a-z][a-z0-9]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>|\[(attach(?:img)?)\]([1-9]\d{0,19})\[\/\3\]/gi; let pending = ''; let offset = 0;
+    const tags = new RegExp(bodyPattern); let pending = ''; let offset = 0;
     for (let m = tags.exec(fragment); m; m = tags.exec(fragment)) {
       pending += fragment.slice(offset, m.index);
       if (m[0].startsWith('<!--')) { excludeReferences(m[0].slice(4)); offset = tags.lastIndex; continue; }
       if (m[3]) {
         referenced.add(m[4]!); const image = attachments?.get(m[4]!);
-        if (image) { append(pending, quoted); pending = ''; appendImage(image); } else pending += m[0];
+        if (image === undefined) pending += m[0];
+        else if (image === null && markup) markup.rejectedImage = true;
+        else if (image && !seenImages.has(image.url)) { append(pending, quoted); pending = ''; appendImage(image); }
         offset = tags.lastIndex; continue;
       }
       const tag = m[1]!.toLowerCase(); const attributes = m[2] ?? ''; const closing = m[0].startsWith('</');
       const classes = (attr(attributes, 'class') ?? '').split(/\s+/); const id = attr(attributes, 'id') ?? '';
       const isQuote = tag === 'blockquote' || quoteNames.some((name) => classes.includes(name)) || /quote/i.test(id);
-      const excluded = ['script', 'style', 'noscript'].includes(tag) || excludedNames.some((name) => classes.includes(name)) || /signature/i.test(id);
+      const excluded = rawTextTags.includes(tag) || ['template', 'object'].includes(tag) || excludedNames.some((name) => classes.includes(name)) || /signature/i.test(id);
       if (!closing && (excluded || isQuote)) {
         append(pending, quoted); pending = ''; const end = elementEnd(fragment, tag, tags.lastIndex);
         if (!excluded && !cover) visit(fragment.slice(tags.lastIndex, end.innerEnd), true, depth + 1);
-        else excludeReferences(fragment.slice(tags.lastIndex, end.innerEnd));
+        else {
+          const inner = fragment.slice(tags.lastIndex, end.innerEnd);
+          excludeReferences(inner);
+          if (markup && !quoted && signatureNames.some((name) => classes.includes(name) || id === name)) markup.signature ??= inner;
+        }
         tags.lastIndex = end.end;
+      } else if (!closing && tag === 'a' && quoted && markup) {
+        const href = attr(attributes, 'href'); const target = href && explicitPostLink(href, markup.tid);
+        if (target) markup.reply = markup.reply === undefined || markup.reply === target.pid ? target.pid : null;
       } else if (!closing && tag === 'img') {
-        append(pending, quoted); pending = ''; appendImage(readingImage(attributes));
+        const image = readingImage(attributes);
+        if (image && !seenImages.has(image.url)) { append(pending, quoted); pending = ''; appendImage(image); }
       } else if (['p', 'div', 'li', 'br', 'hr', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
         append(pending, quoted); pending = '';
       }
@@ -649,35 +664,25 @@ const readingBody = (html: string, pid: string, cover = false, attachments?: Map
     append(pending + fragment.slice(offset), quoted);
   };
   visit(html, false, 0);
-  if (attachments) for (const [aid, image] of attachments) if (!referenced.has(aid) && !excludedImages.has(image.url)) appendImage(image);
+  if (attachments) for (const [aid, image] of attachments) {
+    if (!image || referenced.has(aid)) continue;
+    if (!excludedImages.has(image.url) && !seenImages.has(image.url)) appendImage(image);
+  }
   return blocks;
 };
-const postBody = (post: ReturnType<typeof readThread>['posts'][number], tid: string, cover = false): ReadingBlock[] =>
-  readingBody(post.message, post.pid, cover, readingAttachments(post.raw.attachments, post.pid, tid, post.attachmentOrder));
-const replyPid = (html: string, remoteBookId: string): string | null => {
-  // Only explicit same-thread references establish a semantic reply target.
-  const quote = body(html, quoteNames) ?? (/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/i.exec(html)?.[1] ?? null);
-  if (quote === null) return null;
-  for (const m of quote.matchAll(/<a\b([^>]*)>/gi)) {
-    const href = attr(m[1] ?? '', 'href'); if (!href) continue;
-    const fragment = /^#pid([1-9]\d{0,19})$/.exec(href); if (fragment) return fragment[1]!;
-    const path = sameOriginPath(href); if (!path) continue;
-    const tid = tidFromHref(href) ?? queryValue(path, 'ptid'); const pid = queryValue(path, 'pid') ?? /#pid([1-9]\d{0,19})$/.exec(path)?.[1];
-    if (tid === remoteBookId && pid && /^[1-9]\d{0,19}$/.test(pid)) return pid;
-  }
-  return null;
-};
+const postBody = (post: ReturnType<typeof readThread>['posts'][number], tid: string, cover = false, markup?: PostMarkup): ReadingBlock[] =>
+  readingBody(post.message, post.pid, cover, readingAttachments(post.raw.attachments, post.pid, tid, post.attachmentOrder), markup);
 const originalPost = (data: ReturnType<typeof readThread>) => {
   const first = data.posts[0];
   return data.page === 1 && first?.authorId === data.ownerId && (first.floor === null || first.floor === 1) ? first : undefined;
 };
-const coverFrom = (data: ReturnType<typeof readThread>): { url: string; postId: string } | null => {
+const coverFrom = (data: ReturnType<typeof readThread>, originalBlocks?: ReadingBlock[]): { url: string; postId: string } | null => {
   // Independent 300X behavior: original post's first substantive image; later
   // owner images need nearby cover/illustration context, never reader replies.
   const original = originalPost(data);
   for (const post of data.posts) {
-    if (post.authorId !== data.ownerId) continue;
-    const blocks = postBody(post, scalar(data.thread.tid), true);
+    if (post.authorId !== data.ownerId || !post.attachmentOrder && !/<img\b/i.test(post.message)) continue;
+    const blocks = originalBlocks && post === original ? originalBlocks : postBody(post, scalar(data.thread.tid), true);
     for (let i = 0; i < blocks.length; i++) {
       const image = blocks[i]!; if (image.kind !== 'image') continue;
       if (post.pid === original?.pid) return { url: image.url, postId: post.pid };
@@ -691,13 +696,22 @@ const coverFrom = (data: ReturnType<typeof readThread>): { url: string; postId: 
 export const parseDetail = (response: string, remoteBookId: string) => {
   const data = readThread(response, remoteBookId, 1);
   const original = originalPost(data);
-  const paragraphs = original ? postBody(original, remoteBookId, true).flatMap((block) => block.kind === 'paragraph' ? [block.text] : []) : [];
-  const intro = paragraphs.join(' '); const metadata = articleTitle(data.title); const tags = new Set(metadata.tags);
-  for (const line of paragraphs) for (const tag of declaredTags(line) ?? []) if (tags.size < 128) tags.add(tag);
+  const originalBlocks = original ? postBody(original, remoteBookId, true) : [];
+  const metadata = articleTitle(data.title); const tags = new Set(metadata.tags);
+  let intro = '', remaining = 240;
+  for (const block of originalBlocks) {
+    if (block.kind !== 'paragraph') continue;
+    if (intro && remaining) { intro += ' '; remaining--; }
+    for (let i = 0; remaining && i < block.text.length; remaining--) {
+      const point = block.text.codePointAt(i)!;
+      intro += String.fromCodePoint(point); i += point > 0xffff ? 2 : 1;
+    }
+    for (const tag of declaredTags(block.text) ?? []) if (tags.size < 128) tags.add(tag);
+  }
   const updated = timestamp(data.thread.lastpost);
   return { summary: { sourceId: SOURCE_ID, remoteBookId, title: metadata.title, author: data.author,
-    authorReference: { sourceId: SOURCE_ID, id: data.ownerId, name: data.author }, coverUrl: coverFrom(data)?.url ?? null, canonicalUrl: `${ORIGIN}/thread-${remoteBookId}-1-1.html` },
-    description: intro ? [...intro].slice(0, 240).join('') : null, tags: [...tags], status: null,
+    authorReference: { sourceId: SOURCE_ID, id: data.ownerId, name: data.author }, coverUrl: coverFrom(data, originalBlocks)?.url ?? null, canonicalUrl: `${ORIGIN}/thread-${remoteBookId}-1-1.html` },
+    description: intro ? intro : null, tags: [...tags], status: null,
     lastUpdatedDate: updated?.slice(0, 10) ?? null, directoryAvailable: true };
 };
 export const buildDirectoryRequest = buildDetailRequest;
@@ -725,12 +739,14 @@ export const buildChapterRequest = (url: string, remoteBookId: string, chapterId
   if (url !== `${ORIGIN}/api/mobile/index.php?module=viewthread&version=1&tid=${remoteBookId}&page=${page}`) fail('CHAPTER_IDENTITY_MISMATCH');
   return threadRequest(remoteBookId, page);
 };
-const readChapter = (response: string, remoteBookId: string, chapterId: string, variables?: JsonRecord) => {
-  const data = readThread(response, remoteBookId, chapterPage(remoteBookId, chapterId), variables);
+const readChapter = (response: string, remoteBookId: string, chapterId: string, maximum: number, mobile?: MobileData) => {
+  const data = readThread(response, remoteBookId, chapterPage(remoteBookId, chapterId), mobile);
   const blocks = data.posts.flatMap((post) => {
-    const content = postBody(post, remoteBookId); if (!content.length) return [];
+    const markup: PostMarkup = { tid: remoteBookId };
+    const content = postBody(post, remoteBookId, false, markup); if (!content.length) return [];
+    if (content.some((block) => block.kind !== 'image' && tooLong(block.text, maximum))) projectionError('capped');
     return [{ blockId: `post-${post.pid}`, kind: 'post', postId: post.pid, authorId: post.authorId, authorName: post.authorName,
-      floor: post.floor, createdAt: post.createdAt, replyToPostId: replyPid(post.message, remoteBookId), blocks: content }];
+      floor: post.floor, createdAt: post.createdAt, replyToPostId: markup.reply ?? null, blocks: content }];
   });
   if (!blocks.length) fail('EMPTY_SOURCE_RESPONSE');
   // A page snapshot is readable in legacy ReaderDocument, but legacy calls have
@@ -738,7 +754,7 @@ const readChapter = (response: string, remoteBookId: string, chapterId: string, 
   // those semantics; this producer does not assert a complete thread or span.
   return { sourceId: SOURCE_ID, remoteBookId, contentId: chapterId, revision: null, title: `${articleTitle(data.title).title} · 第 ${data.page} 页`, blocks };
 };
-export const parseChapter = (response: string, remoteBookId: string, chapterId: string, _fallbackTitle: string) => readChapter(response, remoteBookId, chapterId);
+export const parseChapter = (response: string, remoteBookId: string, chapterId: string, _fallbackTitle: string) => readChapter(response, remoteBookId, chapterId, 65536);
 const resultScope = (html: string): string | null => body(html, ['threadlist', 'delform', 'slst', 'tl']);
 const noMatches = (html: string): boolean => /没有(?:找到|相关|相關)|沒有(?:找到|相關)|无(?:搜索结果|主题)|無(?:搜尋結果|主題)|no (?:results|threads)|暂时没有|暫時沒有/i.test(text(html));
 const parseItems = (html: string, r: SearchRequest): Summary[] => {
@@ -932,11 +948,11 @@ export const classifyPage = (html: string, finalUrl?: string, operation = 'gener
         return 'kind' in parsed ? mobileClassification(parsed.code) : 'ok';
       }
       if (operation === 'account' && finalUrl === `${ORIGIN}/api/mobile/index.php?module=profile&version=1`) {
-        const account = mobileAccount(mobileResponse(html, finalUrl, 'profile'));
+        const account = mobileAccount(mobileResponse(html, finalUrl, 'profile').variables);
         return account.state === 'anonymous' ? 'session-required' : account.account.id === null ? 'malformed' : 'ok';
       }
       if (operation === 'favorites' && listModule === 'myfavthread') {
-        const page = favoritePage(mobileResponse(html, finalUrl, 'myfavthread'), finalUrl, positive(queryValue(finalUrl, 'page')));
+        const page = favoritePage(mobileResponse(html, finalUrl, 'myfavthread').variables, finalUrl, positive(queryValue(finalUrl, 'page')));
         return page.membershipComplete || page.items.length > 0 || page.page < page.pages ? 'ok' : 'malformed';
       }
       const thread = /^\/api\/mobile\/index\.php\?module=viewthread&version=1&tid=([1-9]\d{0,19})&page=([1-9]\d{0,4})$/.exec(finalUrl.slice(ORIGIN.length));
@@ -944,9 +960,9 @@ export const classifyPage = (html: string, finalUrl?: string, operation = 'gener
       const tid = thread[1]!; const page = Number(thread[2]);
       if (remoteBookId != null ? tid !== remoteBookId : !search) return 'malformed';
       if (operation === 'chapter' ? !chapterId || chapterPage(tid, chapterId) !== page : page !== 1) return 'malformed';
-      const variables = mobileResponse(html, finalUrl, 'viewthread', 4194304);
-      if (operation === 'chapter') readChapter(html, tid, chapterId!, variables);
-      else readThread(html, tid, page, variables);
+      const mobile = mobileResponse(html, finalUrl, 'viewthread', 4194304);
+      if (operation === 'chapter') readChapter(html, tid, chapterId!, 200000, mobile);
+      else readThread(html, tid, page, mobile);
       return 'ok';
     } catch (error) { return readClassification(error); }
   }
@@ -977,9 +993,10 @@ const mobileClassification = (code: string): string => {
   return ['verification-required', 'rate-limited', 'access-denied', 'method-rejected', 'server-unavailable', 'maintenance'].includes(code) ? code : 'malformed';
 };
 const readClassification = (error: unknown): string => {
-  if (!(error instanceof Error)) return 'malformed';
+  if (!(error instanceof SourceFailure)) throw error;
   if (error.message.startsWith('TSUYOMI_PROJECTION:')) return mobileClassification(error.message.slice(19));
   switch (error.message) {
+    case 'EMPTY_SOURCE_RESPONSE': return 'empty-content';
     case 'SESSION_REQUIRED': return 'session-required';
     case 'VERIFICATION_REQUIRED': return 'verification-required';
     case 'ACCESS_DENIED': return 'access-denied';
@@ -1001,7 +1018,7 @@ type ForumBoundaryRequestV1 = ProjectionRequest & { remoteBookId: string; thread
 const projectionError: (code: string) => never = (code) => fail(`TSUYOMI_PROJECTION:${code}`);
 const projection = <T,>(r: ProjectionRequest, operation: () => T) => {
   try { return operation(); } catch (error) {
-    if (!(error instanceof Error)) throw error;
+    if (!(error instanceof SourceFailure)) throw error;
     const legacyCodes: Record<string, string> = { MALFORMED_SOURCE_RESPONSE: 'malformed', CHAPTER_IDENTITY_MISMATCH: 'malformed', EMPTY_SOURCE_RESPONSE: 'empty-content',
       ORIGIN_NOT_GRANTED: 'access-denied', SESSION_REQUIRED: 'login-required', VERIFICATION_REQUIRED: 'verification-required' };
     const code = error.message.startsWith('TSUYOMI_PROJECTION:') ? error.message.slice(19) : legacyCodes[error.message];
@@ -1020,7 +1037,7 @@ const projectionRequest = (r: ProjectionRequest, version: number, extra: string[
 };
 const projectionText = (value: unknown, maximum: number): string => {
   if (typeof value !== 'string') malformed(); const result = text(value);
-  if (!result || [...result].length > maximum || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(result)) malformed(); return result;
+  if (!result || tooLong(result, maximum) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(result)) malformed(); return result;
 };
 const nonnegative = (value: unknown): number => {
   const s = scalar(value); if (!/^\d+$/.test(s) || !Number.isSafeInteger(Number(s))) malformed(); return Number(s);
@@ -1033,29 +1050,99 @@ const validUnicode = (value: string): boolean => {
   }
   return true;
 };
-// Reject duplicate keys and lone surrogates before JSON.parse. String tokens
-// avoid counting escaped braces/brackets as container depth.
-const mobileEnvelope = (response: string, maximum: number): JsonRecord => {
-  if (utf8Bytes(response) > maximum) projectionError('capped'); if (!validUnicode(response)) malformed();
-  const stack: Array<Set<string> | null> = []; const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]]/g;
-  for (let m = tokens.exec(response); m; m = tokens.exec(response)) {
-    const token = m[0];
-    if (token === '{' || token === '[') { stack.push(token === '{' ? new Set<string>() : null); if (stack.length > 16) projectionError('capped'); }
-    else if (token === '}' || token === ']') stack.pop();
-    else {
-      let value: unknown; try { value = JSON.parse(token); } catch { return malformed(); }
-      if (typeof value !== 'string' || !validUnicode(value)) malformed();
-      let next = tokens.lastIndex; while (next < response.length && /\s/.test(response[next]!)) next++;
-      if (response[next] === ':') { const keys = stack[stack.length - 1]; if (!keys || keys.has(value)) malformed(); keys.add(value); }
-    }
-  }
-  let decoded: unknown; try { decoded = JSON.parse(response); } catch { return malformed(); }
-  return record(decoded);
+const decodeJson = (raw: string): unknown => {
+  try { return JSON.parse(raw); } catch (error) { if (error instanceof SyntaxError) return malformed(); throw error; }
 };
-const projectionJson = (response: string, maximum: number): JsonRecord => {
-  const envelope = mobileEnvelope(response, maximum); const failure = mobileFailure(envelope);
+// Keep only live object keys and physical attachment order. JSON.parse remains
+// the syntax and tree owner; never copy or separately decode a message token.
+const mobileEnvelope = (response: string, maximum: number) => {
+  if (response.length > maximum || response.length * 3 > maximum && utf8Bytes(response) > maximum) projectionError('capped');
+  const orders = new Map<number, string[]>();
+  let at = 0;
+  const space = () => { while (at < response.length && response.charCodeAt(at) <= 32) at++; };
+  const stringEnd = (): boolean => {
+    let escaped = false, high = false;
+    while (at < response.length) {
+      let unit = response.charCodeAt(at++);
+      if (unit === 34) { if (high) malformed(); return escaped; }
+      if (unit < 32) malformed();
+      // A raw supplementary character is already a UTF-16 pair. A raw
+      // surrogate must not borrow its other half from a JSON escape.
+      if (unit >= 0xd800 && unit <= 0xdfff) {
+        const low = response.charCodeAt(at++);
+        if (high || unit >= 0xdc00 || !(low >= 0xdc00 && low <= 0xdfff)) malformed();
+        continue;
+      }
+      if (unit === 92) {
+        escaped = true;
+        const escape = response[at++];
+        if (escape === 'u') {
+          unit = 0;
+          for (let i = 0; i < 4; i++) {
+            const c = response.charCodeAt(at++);
+            const digit = c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : malformed();
+            unit = unit * 16 + digit;
+          }
+        } else if (!escape || !'"\\/bfnrt'.includes(escape)) malformed();
+      }
+      if (high !== (unit >= 0xdc00 && unit <= 0xdfff)) malformed();
+      high = unit >= 0xd800 && unit <= 0xdbff;
+    }
+    return malformed();
+  };
+  type Role = 'root' | 'variables' | 'postlist' | 'post' | 'attachments' | null;
+  const scan = (depth: number, role: Role, postIndex = -1): void => {
+    space();
+    const open = response[at++];
+    if (open === '"') { stringEnd(); return; }
+    if (open !== '{' && open !== '[') {
+      if (!open || !'-0123456789tfn'.includes(open)) malformed();
+      while (at < response.length && !',]}'.includes(response[at]!)) {
+        if ('[{"'.includes(response[at]!)) malformed();
+        at++;
+      }
+      return;
+    }
+    if (depth > 16) projectionError('capped');
+    space();
+    if (open === '[') {
+      if (response[at] !== ']') {
+        let index = 0;
+        do {
+          scan(depth + 1, role === 'postlist' ? 'post' : null, index++); space();
+          if (response[at] !== ',') break;
+          at++;
+        } while (true);
+      }
+      if (response[at++] !== ']') malformed();
+      return;
+    }
+    const keys = new Set<string>();
+    if (response[at] !== '}') {
+      do {
+        space(); const start = at;
+        if (response[at++] !== '"') malformed();
+        const key = stringEnd() ? decodeJson(response.slice(start, at)) as string : response.slice(start + 1, at - 1);
+        if (keys.has(key)) malformed(); keys.add(key);
+        space(); if (response[at++] !== ':') malformed();
+        const child = role === 'root' && key === 'Variables' ? 'variables'
+          : role === 'variables' && key === 'postlist' ? 'postlist'
+          : role === 'post' && key === 'attachments' ? 'attachments' : null;
+        scan(depth + 1, child, postIndex); space();
+        if (response[at] !== ',') break;
+        at++;
+      } while (true);
+    }
+    if (response[at++] !== '}') malformed();
+    if (role === 'attachments' && keys.size) orders.set(postIndex, Array.from(keys));
+  };
+  scan(1, 'root'); space(); if (at !== response.length) malformed();
+  return { envelope: record(decodeJson(response)), orders };
+};
+const projectionJson = (response: string, maximum: number): MobileData => {
+  const { envelope, orders } = mobileEnvelope(response, maximum); const failure = mobileFailure(envelope);
   if (failure) projectionError(failure);
-  return record(envelope.Variables);
+  return { variables: record(envelope.Variables), orders };
 };
 // Canonical failure codes and the source's fixed decoded mobile-message grammar
 // share one classifier across projections and legacy thread consumers.
@@ -1079,7 +1166,7 @@ const mobileFailure = (envelope: JsonRecord): string | null => {
   if (/server|服务器|伺服器/i.test(evidence)) return 'server-unavailable';
   return malformed();
 };
-const mobileResponse = (response: string, finalUrl: string, module: string, maximum = 262144, ownerFiltered = false, version: '1' | '4' = '1'): JsonRecord => {
+const mobileResponse = (response: string, finalUrl: string, module: string, maximum = 262144, ownerFiltered = false, version: '1' | '4' = '1'): MobileData => {
   if (typeof finalUrl !== 'string' || finalUrl.length > 4096 || !finalUrl.startsWith(`${ORIGIN}/api/mobile/index.php?`) || /[\\\s\u0000-\u001f\u007f#]|%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/i.test(finalUrl)) projectionError('access-denied');
   const query = finalUrl.slice(finalUrl.indexOf('?') + 1).split('&'); const names = query.map((item) => item.split('=')[0]);
   const actualModule = queryValue(finalUrl, 'module');
@@ -1126,7 +1213,7 @@ const summaryFrom = (item: JsonRecord, bookId: string, titleValue: unknown): Sum
 };
 const parseHomeV2Core = (response: string, finalUrl: string, r: HomeRequestV2) => projection(r, () => {
   const { board, type } = homeSelection(r); const page = projectionPage(r.cursor, 'home', `${board}/${type}`);
-  const v = mobileResponse(response, finalUrl, 'forumdisplay', 262144, false, '4'); const forum = record(v.forum);
+  const { variables: v } = mobileResponse(response, finalUrl, 'forumdisplay', 262144, false, '4'); const forum = record(v.forum);
   if (numericId(forum.fid) !== board || queryValue(finalUrl, 'fid') !== board || positive(queryValue(finalUrl, 'page')) !== page || positive(v.page) !== page) malformed();
   if (type === 'all' ? queryValue(finalUrl, 'typeid') !== null || queryValue(finalUrl, 'filter') !== null : queryValue(finalUrl, 'typeid') !== type || queryValue(finalUrl, 'filter') !== 'typeid') malformed();
   const boardLabel = projectionText(forum.name, 128); const types = v.threadtypes === undefined ? {} : record(record(v.threadtypes).types);
@@ -1170,7 +1257,7 @@ const mobileAccount = (v: JsonRecord) => {
   return { state: 'authenticated' as const, account: { id, displayName: projectionText(nameValue, 256) } };
 };
 export const parseAccountV1 = (response: string, finalUrl: string, r: ProjectionRequest) => projection(r, () => {
-  projectionRequest(r, 1); const v = mobileResponse(response, finalUrl, typeof finalUrl === 'string' && queryValue(finalUrl, 'module') === 'myfavthread' ? 'myfavthread' : 'profile');
+  projectionRequest(r, 1); const { variables: v } = mobileResponse(response, finalUrl, typeof finalUrl === 'string' && queryValue(finalUrl, 'module') === 'myfavthread' ? 'myfavthread' : 'profile');
   return { schemaVersion: 1, sourceId: SOURCE_ID, requestId: r.requestId, ...mobileAccount(v) };
 });
 const favoritePage = (v: JsonRecord, finalUrl: string, page: number) => {
@@ -1202,7 +1289,7 @@ const favoritePage = (v: JsonRecord, finalUrl: string, page: number) => {
 const parseFavoritesPageV1Core = (response: string, finalUrl: string, r: PagingRequestV1) => projection(r, () => {
   projectionRequest(r, 1, ['cursor']);
   // The cursor additionally binds stable account identity to the continuation.
-  const v = mobileResponse(response, finalUrl, 'myfavthread'); const status = mobileAccount(v);
+  const { variables: v } = mobileResponse(response, finalUrl, 'myfavthread'); const status = mobileAccount(v);
   if (status.state !== 'authenticated') projectionError('login-required'); if (!status.account!.id) projectionError('incomplete');
   const page = projectionPage(r.cursor, 'favorites', status.account!.id!); const data = favoritePage(v, finalUrl, page);
   const complete = page === data.pages;
@@ -1212,7 +1299,7 @@ const parseFavoritesPageV1Core = (response: string, finalUrl: string, r: PagingR
 export const parseFavoriteStateV1 = (response: string, finalUrl: string, r: FavoriteStateRequestV1) => projection(r, () => {
   projectionRequest(r, 1, ['bookId', 'accountId']);
   if (typeof r.bookId !== 'string' || !/^[1-9]\d{0,19}$/.test(r.bookId) || typeof r.accountId !== 'string' || !/^[1-9]\d{0,19}$/.test(r.accountId)) projectionError('invalid-input');
-  const v = mobileResponse(response, finalUrl, 'myfavthread'); const page = positive(queryValue(finalUrl, 'page')); const data = favoritePage(v, finalUrl, page);
+  const { variables: v } = mobileResponse(response, finalUrl, 'myfavthread'); const page = positive(queryValue(finalUrl, 'page')); const data = favoritePage(v, finalUrl, page);
   if (data.accountId !== r.accountId) projectionError('access-denied');
   const base = { sourceId: SOURCE_ID, requestId: r.requestId, bookId: r.bookId, accountId: r.accountId };
   const match = data.items.find((item) => item.summary.remoteBookId === r.bookId);
@@ -1242,48 +1329,86 @@ export const buildForumPageRequestV1 = (r: ForumRequestV1) => projection(r, () =
 });
 const canonicalBlocks = (blocks: ReadingBlock[], decoration = false): JsonRecord[] => blocks.map((block) => {
   const id = decoration ? block.blockId.replace('-body-', '-signature-') : block.blockId;
-  if (block.kind !== 'image') { if ([...block.text].length > 200000) projectionError('capped'); return { id, kind: block.kind, text: block.text }; }
-  if (block.url.length > 4096 || block.altText !== null && [...block.altText].length > 4096 || block.width !== null && block.width > 100000 || block.height !== null && block.height > 100000) projectionError('capped');
+  if (block.kind !== 'image') { if (tooLong(block.text, 200000)) projectionError('capped'); return { id, kind: block.kind, text: block.text }; }
   return { id, kind: 'image', resource: publicMedia(block.url), ...(block.altText === null ? {} : { altText: block.altText }), ...(block.width === null ? {} : { width: block.width }), ...(block.height === null ? {} : { height: block.height }) };
 });
 // Small synchronous SHA-256 implementation: QuickJS has no WebCrypto/imports.
 // Digest normalized canonical Post blocks, never a fake all-zero placeholder.
 const SHA256_ROUND_CONSTANTS = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
 const digest256 = (value: string): string => {
-  const bytes: number[] = [];
-  for (const character of value) {
-    const cp = character.codePointAt(0)!;
-    if (cp < 128) bytes.push(cp); else if (cp < 2048) bytes.push(192 | cp >> 6, 128 | cp & 63);
-    else if (cp < 65536) bytes.push(224 | cp >> 12, 128 | cp >> 6 & 63, 128 | cp & 63);
-    else bytes.push(240 | cp >> 18, 128 | cp >> 12 & 63, 128 | cp >> 6 & 63, 128 | cp & 63);
-  }
-  const bitLength = bytes.length * 8; bytes.push(128); while (bytes.length % 64 !== 56) bytes.push(0);
-  for (let i = 7; i >= 0; i--) bytes.push(Math.floor(bitLength / 2 ** (i * 8)) & 255);
   const hash = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]; const words = new Array<number>(64);
   const rotate = (n: number, b: number): number => n >>> b | n << 32 - b;
-  for (let offset = 0; offset < bytes.length; offset += 64) {
-    for (let i = 0; i < 16; i++) words[i] = bytes[offset + i * 4]! << 24 | bytes[offset + i * 4 + 1]! << 16 | bytes[offset + i * 4 + 2]! << 8 | bytes[offset + i * 4 + 3]!;
+  const compress = () => {
     for (let i = 16; i < 64; i++) { const a = words[i - 15]!, b = words[i - 2]!; words[i] = ((rotate(a, 7) ^ rotate(a, 18) ^ a >>> 3) + words[i - 16]! + (rotate(b, 17) ^ rotate(b, 19) ^ b >>> 10) + words[i - 7]!) | 0; }
     let [a,b,c,d,e,f,g,h] = hash as [number,number,number,number,number,number,number,number];
     for (let i = 0; i < 64; i++) { const t1 = (h + (rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25)) + (e & f ^ ~e & g) + SHA256_ROUND_CONSTANTS[i]! + words[i]!) | 0;
       const t2 = ((rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22)) + (a & b ^ a & c ^ b & c)) | 0; h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0; }
-    for (const [i, n] of [a,b,c,d,e,f,g,h].entries()) hash[i] = (hash[i]! + n) | 0;
+    hash[0] = hash[0]! + a | 0; hash[1] = hash[1]! + b | 0;
+    hash[2] = hash[2]! + c | 0; hash[3] = hash[3]! + d | 0;
+    hash[4] = hash[4]! + e | 0; hash[5] = hash[5]! + f | 0;
+    hash[6] = hash[6]! + g | 0; hash[7] = hash[7]! + h | 0;
+  };
+  // Feed UTF-8 directly into the first 16 big-endian schedule words.
+  let length = 0, word = 0;
+  const put = (byte: number) => {
+    word = word << 8 | byte;
+    if ((++length & 3) !== 0) return;
+    words[((length - 1) & 63) >> 2] = word;
+    if ((length & 63) === 0) compress();
+  };
+  for (let i = 0; i < value.length; i++) {
+    const cp = value.codePointAt(i)!;
+    if (cp < 128) { put(cp); continue; }
+    if (cp < 2048) put(192 | cp >> 6);
+    else {
+      if (cp < 65536) put(224 | cp >> 12);
+      else { i++; put(240 | cp >> 18); put(128 | cp >> 12 & 63); }
+      put(128 | cp >> 6 & 63);
+    }
+    put(128 | cp & 63);
   }
+  const bitLength = length * 8; put(128); while ((length & 63) !== 56) put(0);
+  for (let i = 7; i >= 0; i--) put(Math.floor(bitLength / 2 ** (i * 8)) & 255);
   return hash.map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
+};
+const discoveryMarkers = [...quoteNames, ...excludedNames];
+const discoveryMarker = (attributes: string): boolean => {
+  const classes = (attr(attributes, 'class') ?? '').toLowerCase(); const id = (attr(attributes, 'id') ?? '').toLowerCase();
+  return /quote|signature|avatar|pstatus|post-actions|post_action|postaction/.test(`${id} ${classes}`) ||
+    discoveryMarkers.includes(id) || classes.split(/\s+/).some((name) => discoveryMarkers.includes(name));
 };
 const discoveryBody = (html: string, inlineStory = false): string => {
   // Quotes, signatures and source UI cannot nominate owner catalogue starts.
-  const tags = /<([a-z][a-z0-9]*)\b([^>]*)>/gi; let result = '', offset = 0;
+  const tags = markupTokens(); let result = '', offset = 0;
   for (let m = tags.exec(html); m; m = tags.exec(html)) {
-    const classes = (attr(m[2]!, 'class') ?? '').split(/\s+/); const id = attr(m[2]!, 'id') ?? '';
-    const marker = `${id} ${attr(m[2]!, 'class') ?? ''}`.toLowerCase();
-    if (['script', 'style', 'noscript', 'blockquote'].includes(m[1]!.toLowerCase()) || inlineStory && ['a', 'nav', 'header', 'label'].includes(m[1]!.toLowerCase()) || ['quote', 'signature', 'avatar', 'pstatus', 'post-actions', 'post_action', 'postaction'].some((name) => marker.includes(name)) || [...quoteNames, ...excludedNames].some((name) => classes.includes(name) || id === name)) {
-      const end = elementEnd(html, m[1]!, tags.lastIndex);
-      result += html.slice(offset, m.index); offset = end.end; tags.lastIndex = end.end;
+    if (m[0].startsWith('</')) continue;
+    const tag = m[1]?.toLowerCase();
+    if (tag) {
+      // Let discoveryLinks see even inert anchor boundaries so they cancel an unfinished predecessor.
+      if (tag === 'a' && !inlineStory) continue;
+      const excluded = rawTextTags.includes(tag) || ['template', 'object', 'blockquote'].includes(tag) ||
+        inlineStory && ['a', 'nav', 'header', 'label'].includes(tag) || discoveryMarker(m[2]!);
+      if (!excluded) continue;
+      tags.lastIndex = elementEnd(html, tag, tags.lastIndex).end;
     }
+    // A comment cannot nominate links, but its gap is not proof of a contiguous grid.
+    result += html.slice(offset, m.index) + '<!---->'; offset = tags.lastIndex;
   }
   return result + html.slice(offset);
 };
+const discoveryText = (html: string): string => entity(html.replace(markupTokens(), (_, tag: string | undefined) => tag ? ' ' : '')).replace(/\s+/g, ' ').trim();
+function* discoveryLinks(html: string) {
+  // Match only real anchor tokens. A new opening anchor supersedes an unclosed one.
+  const tags = markupTokens(); let open: RegExpExecArray | null = null;
+  for (let m = tags.exec(html); m; m = tags.exec(html)) {
+    if (m[1]?.toLowerCase() !== 'a') continue;
+    if (!m[0].startsWith('</')) { open = discoveryMarker(m[2]!) ? null : m; continue; }
+    if (!open) continue;
+    yield { start: open.index, end: tags.lastIndex, href: attr(open[2]!, 'href'),
+      label: discoveryText(html.slice(open.index + open[0].length, m.index)) };
+    open = null;
+  }
+}
 const explicitPostLink = (href: string, threadId: string): { pid: string; page: number | null } | null => {
   const fragmentOnly = /^#pid([1-9]\d{0,19})$/.exec(href); if (fragmentOnly) return { pid: fragmentOnly[1]!, page: null };
   const path = sameOriginPath(href); if (!path || /[\\\s\u0000-\u001f\u007f]/.test(path)) return null;
@@ -1312,7 +1437,7 @@ const catalogueOrdinal = (label: string): { number: number; unit: string } | nul
 const orderCatalogueTables = (html: string, candidates: ForumCandidate[], positions: number[]): void => {
   // Interpret only a rectangular, nonnested table with one numbered candidate
   // per occupied cell. Empty padding cells are allowed; ambiguous layouts stay authored.
-  const tokens = /<!--[\s\S]*?(?:-->|$)|<\/?([a-z][a-z0-9]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+  const tokens = markupTokens();
   let depth = 0, valid = true, cellStart = 0, candidateIndex = 0, cellCount = 0;
   let stack: string[] = [], rows: Array<Array<number | null>> = [], row: Array<number | null> = [];
   const finish = (): void => {
@@ -1354,8 +1479,8 @@ const orderCatalogueTables = (html: string, candidates: ForumCandidate[], positi
         const first = candidateIndex;
         while (candidateIndex < positions.length && positions[candidateIndex]! < token.index!) candidateIndex++;
         const content = html.slice(cellStart, token.index);
-        if (candidateIndex - first > 1 || candidateIndex === first && (text(content) || /<(?:a|img)\b/i.test(content)) ||
-            candidateIndex > first && text(content) !== candidates[first]!.label) { valid = false; continue; }
+        if (candidateIndex - first > 1 || candidateIndex === first && (discoveryText(content) || /<(?:a|img)\b/i.test(content)) ||
+            candidateIndex > first && discoveryText(content) !== candidates[first]!.label) { valid = false; continue; }
         row.push(candidateIndex === first ? null : first);
       } else if (name === 'tr') { rows.push(row); row = []; }
     } else {
@@ -1416,20 +1541,18 @@ const discoverForumCatalogue = (data: ReturnType<typeof readThread>, catalogueEn
       catalogueSource: { kind, postId: post.pid, authorId: post.authorId, listedIndex, floor: declaredFloor === '' ? null : Number(declaredFloor) } };
     const nominated = new Set<string>(); const html = discoveryBody(post.message);
     const positions: number[] = [], ends: number[] = []; let lastElevatorEnd = 0;
-    for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      const href = attr(m[1]!, 'href'); if (!href) continue; const target = explicitPostLink(href, threadId); if (!target) continue;
-      lastElevatorEnd = m.index! + m[0].length;
-      if (nominated.has(target.pid)) continue;
-      const rawLabel = text(m[2]!); if (!rawLabel) continue;
-      const codePoints = [...rawLabel];
-      const label = codePoints.length > 512 ? `${codePoints.slice(0, 511).join('').trimEnd()}…` : rawLabel;
+    for (const { start, end, href, label: rawLabel } of discoveryLinks(html)) {
+      if (!href) continue; const target = explicitPostLink(href, threadId); if (!target) continue;
+      lastElevatorEnd = end;
+      if (nominated.has(target.pid) || !rawLabel) continue;
+      const label = tooLong(rawLabel, 512) ? `${rawLabel.slice(0, pointEnd(rawLabel, 511)).trimEnd()}…` : rawLabel;
       const normalizedLabel = label.toLowerCase().replace(/[\s\[\]【】()（）:：_\-—]+/g, '');
       if (['更新说明', '更新說明', '更新通知', '更新公告', '补图', '補圖', '补图通知', '補圖通知', '闲聊', '閒聊', '聊天'].includes(normalizedLabel) || /^(?:正文(?:已)?(?:完结|完結|结束|結束)|全文完|全篇完)$/.test(label)) continue;
       if (target.page !== null && target.page > data.pages) continue;
       nominated.add(target.pid);
       if (source.candidates.length === 4096) projectionError('capped');
       source.candidates.push({ entryId: `candidate-${target.pid}`, label, startPid: target.pid, provenancePostId: post.pid, displayOrder: source.candidates.length });
-      positions.push(m.index!); ends.push(m.index! + m[0].length);
+      positions.push(start); ends.push(end);
       // A link alone cannot establish a physical alias: only an admitted PID
       // on THIS page, with an agreeing explicit page, proves the association.
       if (target.page === page && data.posts.some((observed) => observed.pid === target.pid)) source.aliases.push({ entryId: `pid-${target.pid}`, label, contentId, physicalPage: page,
@@ -1449,7 +1572,7 @@ const discoverForumCatalogue = (data: ReturnType<typeof readThread>, catalogueEn
           .filter(Boolean);
         const headingIndex = paragraphs.findIndex((line) => {
           const ordinal = catalogueOrdinal(line);
-          return ordinal !== null && ordinal.number === 1 && ordinal.unit === firstOrdinal.unit && [...line].length <= 128;
+          return ordinal !== null && ordinal.number === 1 && ordinal.unit === firstOrdinal.unit && !tooLong(line, 128);
         });
         const storyProse = headingIndex < 0 ? undefined : paragraphs[headingIndex + 1];
         if (storyProse !== undefined && catalogueOrdinal(storyProse) === null) {
@@ -1500,7 +1623,7 @@ export const buildForumBoundaryRequestV1 = (r: ForumBoundaryRequestV1) => projec
 });
 export const parseForumBoundaryV1 = (response: string, finalUrl: string, r: ForumBoundaryRequestV1) => projection(r, () => {
   forumBoundaryRequest(r);
-  const v = mobileResponse(response, finalUrl, 'viewthread', 4194304, true);
+  const { variables: v } = mobileResponse(response, finalUrl, 'viewthread', 4194304, true);
   const thread = record(v.thread);
   if (numericId(thread.tid) !== r.threadId || numericId(thread.authorid) !== r.ownerId) malformed();
   // An overall thread reply count cannot prove the filtered result's end. Yamibo's
@@ -1549,9 +1672,9 @@ export const parseForumBoundaryV1 = (response: string, finalUrl: string, r: Foru
   if (r.ownerPage === 1) {
     const original = posts[0]!;
     if (originalFloor !== null && originalFloor !== 1 || typeof original.message !== 'string') projectionError('incomplete');
-    for (const link of discoveryBody(original.message).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      if (!/^(?:正文(?:已)?(?:完结|完結|结束|結束)|全文完|全篇完)$/.test(text(link[2]!))) continue;
-      const href = attr(link[1]!, 'href'); const target = href === null ? null : explicitPostLink(href, r.threadId);
+    for (const { href, label } of discoveryLinks(discoveryBody(original.message))) {
+      if (!/^(?:正文(?:已)?(?:完结|完結|结束|結束)|全文完|全篇完)$/.test(label)) continue;
+      const target = href === null ? null : explicitPostLink(href, r.threadId);
       if (!target) projectionError('incomplete');
       if (explicitPid !== null && explicitPid !== target.pid) projectionError('incomplete');
       explicitPid = target.pid;
@@ -1584,7 +1707,7 @@ export const parseForumPostResolutionV1 = (html: string, finalUrl: string, r: Fo
     const query: Record<string, string> = Object.create(null);
     if (parts[2] !== undefined) for (const item of parts[2].split('&')) {
       const pair = /^([a-z]+)=([^=]*)$/.exec(item); if (!pair || Object.hasOwn(query, pair[1]!)) return malformed();
-      try { query[pair[1]!] = decodeURIComponent(pair[2]!.replace(/\+/g, ' ')); } catch { return malformed(); }
+      try { query[pair[1]!] = decodeURIComponent(pair[2]!.replace(/\+/g, ' ')); } catch (error) { if (error instanceof URIError) return malformed(); throw error; }
     }
     return { path: parts[1]!, query, fragment: parts[3] ?? null };
   };
@@ -1641,13 +1764,14 @@ export const parseForumPostResolutionV1 = (html: string, finalUrl: string, r: Fo
   return { schemaVersion: 1, sourceId: SOURCE_ID, requestId: r.requestId, threadId: r.threadId, pid: target.pid, physicalPage };
 });
 const parseForumPage = (response: string, finalUrl: string, r: ForumRequestV1, pageVersion: 2 | 3) => projection(r, () => {
-  forumRequest(r); const v = mobileResponse(response, finalUrl, 'viewthread', 4194304);
+  forumRequest(r); const mobile = mobileResponse(response, finalUrl, 'viewthread', 4194304);
   if (queryValue(finalUrl, 'tid') !== r.threadId) malformed();
   const page = positive(queryValue(finalUrl, 'page'));
   const target = r.target;
   if (target.kind === 'physicalPage' ? page !== target.page : r.resolvedPhysicalPage === null || page !== r.resolvedPhysicalPage) malformed();
   if (queryValue(finalUrl, 'pid') !== null) malformed();
-  const data = readThread(response, r.threadId, page, v); const perPage = positive(v.ppp, 2000); const totalPosts = nonnegative(data.thread.replies) + 1;
+  const data = readThread(response, r.threadId, page, mobile); const v = data.variables;
+  const perPage = positive(v.ppp, 2000); const totalPosts = nonnegative(data.thread.replies) + 1;
   if (Math.ceil(totalPosts / perPage) !== data.pages) malformed(); if (data.listedPosts.length > 2000) projectionError('capped');
   // replies + 1 bounds nominal position capacity, not source-visible row cardinality.
   const capacity = Math.min(perPage, totalPosts - (page - 1) * perPage);
@@ -1701,37 +1825,20 @@ const parseForumPage = (response: string, finalUrl: string, r: ForumRequestV1, p
   // rules. Neither path infers the contents of an omitted nominal position.
   const pageComplete = true;
   if (target.kind === 'post' && !data.posts.some((post) => post.pid === target.pid)) malformed();
+  let hasBody = false;
+  const postPresentation: Array<{ postId: string; avatar: MediaReference | null; signature: JsonRecord[] | null }> = [];
   const blocks = data.posts.flatMap((post) => {
-    const bodyBlocks = canonicalBlocks(postBody(post, r.threadId));
-    if (!bodyBlocks.length) {
-      if (/<img\b|\[attach(?:img)?\]/i.test(post.message) || post.raw.attachments !== undefined) return [];
-      projectionError('empty-content');
-    }
+    const markup: PostMarkup = { tid: r.threadId };
+    const bodyBlocks = canonicalBlocks(postBody(post, r.threadId, false, markup));
+    if (bodyBlocks.length) hasBody = true;
+    else if (markup.rejectedImage) {
+      // An explicit attachment marker previously kept this PID as an exclusive delimiter.
+      bodyBlocks.push({ id: `post-${post.pid}-body-1`, kind: 'divider' });
+    } else if (/<img\b|\[attach(?:img)?\]/i.test(post.message) || post.raw.attachments !== undefined) return [];
+    else projectionError('empty-content');
     if (bodyBlocks.length > 5000) projectionError('capped');
-    const quote = body(post.message, quoteNames) ?? /<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/i.exec(post.message)?.[1] ?? null;
-    const replyTargets = quote === null ? [] : [...quote.matchAll(/<a\b([^>]*)>/gi)].flatMap((match) => {
-      const href = attr(match[1]!, 'href'); const target = href === null ? null : explicitPostLink(href, r.threadId); return target === null ? [] : [target.pid];
-    });
-    const uniqueReplyTargets = [...new Set(replyTargets)]; const reply = uniqueReplyTargets.length === 1 ? uniqueReplyTargets[0]! : null;
-    return [{ id: `post-${post.pid}`, kind: 'post', postId: post.pid, authorId: post.authorId,
-      ...(post.authorName === null ? {} : { authorName: post.authorName }), ...(post.floor === null ? {} : { floor: post.floor }),
-      ...(post.createdAt === null ? {} : { createdAt: post.createdAt }), ...(reply === null ? {} : { replyToPostId: reply }), blocks: bodyBlocks }];
-  });
-  if (!blocks.length || target.kind === 'post' && !blocks.some((post) => post.postId === target.pid)) projectionError('empty-content');
-  // Chapter chronology is independent source evidence, not a reorder of the
-  // physical document. Include every admitted author so exclusive delimiters survive.
-  const postOrder = pageVersion === 3 ? blocks.map((post) => post.postId).sort(compareDecimalIds) : undefined;
-  const contentId = `thread-${r.threadId}-page-${page}`; const digest = digest256(JSON.stringify(blocks)); const revision = `sha256:${digest}`;
-  // A navigation lease covers the thread's physical topology, not one page's body.
-  // Page bodies and page-local aliases remain independently fingerprinted by the host.
-  const navigationRevision = `sha256:${digest256(JSON.stringify(['forum-navigation-v1', SOURCE_ID, r.remoteBookId, r.threadId, data.ownerId, data.pages, perPage]))}`;
-  const document = { version: 2, kind: 'threadPage', identity: { sourceId: SOURCE_ID, remoteBookId: r.remoteBookId, contentId },
-    title: `${articleTitle(data.title).title} · 第 ${page} 页`, revision, contentDigest: digest, blocks, anchors: blocks.map((post) => ({ id: `pid${post.postId}`, blockId: post.id, codePointOffset: 0 })) };
-  if ([...document.title].length > 4096) projectionError('capped');
-  const visiblePostIds = new Set(blocks.map((post) => post.postId));
-  const postPresentation = data.posts.flatMap((post) => {
-    if (!visiblePostIds.has(post.pid)) return [];
-    const signatureHtml = body(post.message, signatureNames); const signatureBlocks = signatureHtml === null ? null : canonicalBlocks(readingBody(signatureHtml, post.pid), true);
+    const reply = markup.reply ?? null;
+    const signatureBlocks = markup.signature ? canonicalBlocks(readingBody(markup.signature, post.pid), true) : null;
     const signature = signatureBlocks?.length ? signatureBlocks : null;
     if (signature !== null && signature.length > 96) projectionError('capped');
     const raw = post.raw; const avatar = raw.avatar ?? raw.avatar_middle ?? raw.avatar_small ?? raw.authoravatar;
@@ -1741,8 +1848,22 @@ const parseForumPage = (response: string, finalUrl: string, r: ForumRequestV1, p
       avatarUrl = readingImageUrl(normalizedAvatar);
       if (avatarUrl !== null && avatarUrl.length > 4096) avatarUrl = null;
     }
-    return signature === null && avatarUrl === null ? [] : [{ postId: post.pid, avatar: avatarUrl === null ? null : publicMedia(avatarUrl), signature }];
+    if (signature !== null || avatarUrl !== null) postPresentation.push({ postId: post.pid, avatar: avatarUrl === null ? null : publicMedia(avatarUrl), signature });
+    return [{ id: `post-${post.pid}`, kind: 'post', postId: post.pid, authorId: post.authorId,
+      ...(post.authorName === null ? {} : { authorName: post.authorName }), ...(post.floor === null ? {} : { floor: post.floor }),
+      ...(post.createdAt === null ? {} : { createdAt: post.createdAt }), ...(reply === null ? {} : { replyToPostId: reply }), blocks: bodyBlocks }];
   });
+  if (!hasBody || target.kind === 'post' && !blocks.some((post) => post.postId === target.pid)) projectionError('empty-content');
+  // Chapter chronology is independent source evidence, not a reorder of the
+  // physical document. Include every admitted author so exclusive delimiters survive.
+  const postOrder = pageVersion === 3 ? blocks.map((post) => post.postId).sort(compareDecimalIds) : undefined;
+  const contentId = `thread-${r.threadId}-page-${page}`; const digest = digest256(JSON.stringify(blocks)); const revision = `sha256:${digest}`;
+  // A navigation lease covers the thread's physical topology, not one page's body.
+  // Page bodies and page-local aliases remain independently fingerprinted by the host.
+  const navigationRevision = `sha256:${digest256(JSON.stringify(['forum-navigation-v1', SOURCE_ID, r.remoteBookId, r.threadId, data.ownerId, data.pages, perPage]))}`;
+  const document = { version: 2, kind: 'threadPage', identity: { sourceId: SOURCE_ID, remoteBookId: r.remoteBookId, contentId },
+    title: `${articleTitle(data.title).title} · 第 ${page} 页`, revision, contentDigest: digest, blocks, anchors: blocks.map((post) => ({ id: `pid${post.postId}`, blockId: post.id, codePointOffset: 0 })) };
+  if (tooLong(document.title, 4096)) projectionError('capped');
   const catalogueEntries: ForumCatalogueEntry[] =
     Array.from({ length: data.pages }, (_, index) => ({ entryId: `page-${index + 1}`, label: `第 ${index + 1} 页`, contentId: `thread-${r.threadId}-page-${index + 1}`,
       physicalPage: index + 1, order: index, selectionRole: 'canonical' }));
@@ -1807,7 +1928,7 @@ export const parseDetailV2 = (html: string, remoteBookId: string) => {
   const result = parseDetail(html, remoteBookId); return { ...result, summary: mediaSummary(result.summary) };
 };
 export const parseChapterV2 = (...args: Parameters<typeof parseChapter>) => {
-  const document = parseChapter(...args);
+  const document = readChapter(args[0], args[1], args[2], 200000);
   const normalizeBlocks = (values: unknown[]): Record<string, unknown>[] => values.map((value) => {
     const block = value as Record<string, unknown>; const { blockId, url, ...rest } = block;
     return { id: blockId, ...Object.fromEntries(Object.entries(rest).filter(([, item]) => item !== null)),
@@ -1833,7 +1954,7 @@ export const buildFavoriteMutationV1 = (body: string, finalUrl: string, r: Favor
       !r.current || Object.keys(r.current).sort().join(',') !== 'complete,observedPresent,recordId' ||
       r.current.complete !== true || typeof r.current.observedPresent !== 'boolean' || r.current.recordId !== r.recordId ||
       r.current.observedPresent !== (r.action === 'remove') || r.action === 'remove' && r.recordId === null) projectionError('invalid-input');
-  const variables = mobileResponse(body, finalUrl, 'myfavthread', 65536);
+  const { variables } = mobileResponse(body, finalUrl, 'myfavthread', 65536);
   if (queryValue(finalUrl, 'page') !== '1' || numericId(variables.member_uid) !== r.accountId) projectionError('malformed');
   const token = variables.formhash;
   if (typeof token !== 'string' || !token || utf8Bytes(token) > 64 || /[\u0000-\u001f\u007f]/.test(token)) projectionError('malformed');

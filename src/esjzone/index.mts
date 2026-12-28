@@ -8,15 +8,39 @@ type SearchRequest = {
 type Filter = { id: string; label: string; scope: 'common' | 'source'; options: Array<{ value: string; label: string }>; defaultValue: string };
 type NetworkRequest = { url: string; method: 'GET'; headers: Record<string, string>; decode: 'auto' | 'gb18030'; cache: 'network-only' | 'default'; query?: Array<{ name: string; value: string }>; queryEncoding?: 'utf-8'; referrerUrl?: string };
 type Summary = { sourceId: string; remoteBookId: string; title: string; author: string | null; coverUrl: string | null; canonicalUrl: string; authorReference?: { sourceId: string; id: string | null; name: string } };
-const fail = (code: string): never => { throw new Error(code); };
+class SourceFailure extends Error {}
+const fail = (code: string): never => { throw new SourceFailure(code); };
 const invalid = (): never => fail('TSUYOMI_SEARCH_INVALID_INPUT');
 const expired = (): never => fail('TSUYOMI_SEARCH_CURSOR_EXPIRED');
 const malformed = (): never => fail('MALFORMED_SOURCE_RESPONSE');
-const entity = (s: string): string => s.replace(/&#(x[0-9a-f]+|\d+);/gi, (_, n: string) => {
+const entity = (s: string): string => !s.includes('&') ? s : s.replace(/&#(x[0-9a-f]+|\d+);/gi, (_, n: string) => {
   const cp = n[0]?.toLowerCase() === 'x' ? parseInt(n.slice(1), 16) : Number(n);
   return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
 }).replace(/&nbsp;/gi, ' ').replace(/&quot;/gi, '"').replace(/&apos;|&#39;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
 const text = (s: string): string => entity(s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+// Keep structural scans (including closing-tag and remediation checks) on the
+// same boundaries. Only quoted values need shielding; attr decodes them again.
+const protectAttributes = (html: string): string => {
+  const collision = /=\s*(?:"[^"<>=]*[<>=]|'[^'<>=]*[<>=])/;
+  if (!collision.test(html)) return html;
+  const tags = /<!--[\s\S]*?-->|<((?:script|style)(?=>)|[a-z][\w:-]*(?=\s))[^<>"']*(?:"[^"]*"[^<>"']*|'[^']*'[^<>"']*)*>/gi;
+  const parts: string[] = []; let start = 0;
+  for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+    if (!tag[1]) continue;
+    if (collision.test(tag[0])) {
+      parts.push(html.slice(start, tag.index), tag[0].replace(/"[^"]*"|'[^']*'/g, (value) =>
+        value.replace(/[<>=]/g, (ch) => ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&#61;')));
+      start = tags.lastIndex;
+    }
+    if (/^(?:script|style)$/i.test(tag[1])) {
+      const end = new RegExp(`</${tag[1]}\\s*>`, 'gi'); end.lastIndex = tags.lastIndex;
+      if (!end.exec(html)) break;
+      tags.lastIndex = end.lastIndex;
+    }
+  }
+  if (!start) return html;
+  parts.push(html.slice(start)); return parts.join('');
+};
 const attrPatterns = new Map<string, RegExp>();
 const attr = (s: string, name: string): string | null => {
   let pattern = attrPatterns.get(name);
@@ -59,10 +83,16 @@ const utf8Bytes = (s: string): number => {
   for (const point of s) { const cp = point.codePointAt(0)!; if (cp >= 0xd800 && cp <= 0xdfff) return 1025; count += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
   return count;
 };
+const exceedsPoints = (s: string, limit: number): boolean => {
+  if (s.length <= limit) return false;
+  let count = 0;
+  for (const _point of s) if (++count > limit) return true;
+  return false;
+};
 const validate = (r: SearchRequest): void => {
   if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join(',') !== 'authorId,cursor,filters,kind,requestId,schemaVersion,sourceId,value' ||
       r.schemaVersion !== 1 || r.sourceId !== SOURCE_ID || typeof r.requestId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(r.requestId) ||
-      !KINDS.includes(r.kind) || typeof r.value !== 'string' || !r.value.trim() || [...r.value].length > 512 || /[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(r.value) ||
+      !KINDS.includes(r.kind) || typeof r.value !== 'string' || !r.value.trim() || exceedsPoints(r.value, 512) || /[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(r.value) ||
       !(r.authorId === null || typeof r.authorId === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(r.authorId)) ||
       !r.filters || typeof r.filters !== 'object' || Array.isArray(r.filters) || Object.keys(r.filters).length > 16 ||
       !(r.cursor === null || typeof r.cursor === 'string' && r.cursor.length > 0 && utf8Bytes(r.cursor) <= 1024)) invalid();
@@ -106,7 +136,7 @@ const date = (value: string | null): string | null => {
   const max = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
   return d >= 1 && d <= max ? `${m[1]}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
 };
-const DENIAL_TEXT = /(?:(?:HTTP\s+)?403\s*[-:]?\s*)?(?:access denied|permission denied|forbidden)|禁止[访訪][问問]|[访訪][问問]被拒[绝絕]|拒[绝絕](?:存取|[访訪][问問])|[权權]限不足|(?:您|你)?(?:[没沒]有[权權]限|[无無][权權])(?:[访訪][问問](?:(?:此|[该該]|本)?(?:[页頁]面|[内內]容|版[块塊]))?)?/i;
+const DENIAL_TEXT = /(?:(?:HTTP\s*)?403\s*[-:]?\s*)?(?:access ?denied|permission ?denied|forbidden)|禁止[访訪][问問]|[访訪][问問]被拒[绝絕]|拒[绝絕](?:存取|[访訪][问問])|[权權]限不足|(?:您|你)?(?:[没沒]有[权權]限|[无無][权權])(?:[访訪][问問](?:(?:此|[该該]|本)?(?:[页頁]面|[内內]容|版[块塊]))?)?/i;
 const denialLabel = (value: string): boolean => {
   const label = value.replace(/[.!！。:：]+$/u, '').trimEnd();
   return DENIAL_TEXT.exec(label)?.[0] === label;
@@ -118,7 +148,7 @@ const denialPage = (html: string, businessPage: boolean): boolean => {
   if ((!businessPage || /^(?:HTTP\s+)?403\b/i.test(title)) && denialLabel(title)) return true;
   const page = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(markup)?.[1] ?? markup.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, '');
   const message = page.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-  if ((!businessPage || !/<(?:a|img)\b/i.test(message)) && denialLabel(text(message))) return true;
+  if ((!businessPage || !/<(?:a|img|blockquote|q)\b/i.test(message)) && denialLabel(text(message))) return true;
   return body(page, ['alert-danger', 'alert-error', 'error-message'], 'alert',
     (notice) => DENIAL_TEXT.test(text(notice))) !== null;
 };
@@ -158,14 +188,20 @@ const textRemediation = (value: string): string | null => {
   if (/请先登录|請先登入|您需要先登录|您需要先登入|登录后.{0,8}搜索|登入後.{0,8}搜尋/i.test(value)) return 'session-required';
   return null;
 };
+// Ordered by remediation priority. A login or challenge is more useful than a bare denial.
+const noticeLabels = [
+  ['verification-required', /^(?:just ?a ?moment|人[机機][验驗][证證]|安全[验驗][证證]|请(?:先|手动)?完成人机验证(?:后继续)?|請(?:先|手動)?完成人機驗證(?:後繼續)?)/iu],
+  ['rate-limited', /^(?:搜索[间間]隔(?:[过過]短)?|搜尋間隔(?:過短)?|两次搜索(?:[间間]隔[过過]短)?|兩次搜尋(?:間隔過短)?|操作太[频頻]繁|(?:(?:HTTP\s*)?429\s*[-:]?\s*)?too ?many ?requests)(?:[，,。]\s*[请請]稍[后後]再[试試])?/iu],
+  ['expired-cursor', /^(?:搜索(?:[结結]果)?(?:已)?(?:[过過]期|失效)|搜尋(?:結果)?(?:已)?(?:過期|失效)|search(?: ?results?)? ?expired)/iu],
+  ['session-expired', /^(?:[会會][话話](?:已)?[过過]期|session ?expired)/iu],
+  ['session-required', /^(?:[请請](?:您)?先[登][录錄入]|[您你]需要先[登][录錄入]|[登][录錄入][后後](?:[继繼][续續]|再[试試]|搜索|搜尋))/iu],
+] as const;
+const chapterNotices = [...noticeLabels, ['access-denied', DENIAL_TEXT]] as const;
+// Longer than any single whitespace-free label, including its optional status and retry suffix.
+const noticeLookahead = 32;
 const noticeLabelRemediation = (value: string): string | null => {
   const label = value.trim().replace(/[.!！。:：…]+$/u, '').trimEnd();
-  if (!label) return null;
-  if (/^(?:just a moment|人[机機][验驗][证證]|安全[验驗][证證]|请(?:先|手动)?完成人机验证(?:后继续)?|請(?:先|手動)?完成人機驗證(?:後繼續)?)$/iu.test(label)) return 'verification-required';
-  if (/^(?:搜索[间間]隔(?:[过過]短)?|搜尋間隔(?:過短)?|两次搜索(?:[间間]隔[过過]短)?|兩次搜尋(?:間隔過短)?|操作太[频頻]繁|(?:(?:HTTP\s+)?429\s*[-:]?\s*)?too many requests)(?:[，,。]\s*[请請]稍[后後]再[试試])?$/iu.test(label)) return 'rate-limited';
-  if (/^(?:搜索(?:[结結]果)?(?:已)?(?:[过過]期|失效)|搜尋(?:結果)?(?:已)?(?:過期|失效)|search(?: results?)? expired)$/iu.test(label)) return 'expired-cursor';
-  if (/^(?:[会會][话話](?:已)?[过過]期|session expired)$/iu.test(label)) return 'session-expired';
-  if (/^(?:[请請](?:您)?先[登][录錄入]|[您你]需要先[登][录錄入]|[登][录錄入][后後](?:[继繼][续續]|再[试試]|搜索|搜尋))$/iu.test(label)) return 'session-required';
+  for (const [kind, pattern] of noticeLabels) if (pattern.exec(label)?.[0] === label) return kind;
   return null;
 };
 const businessNoticeRemediation = (markup: string): string | null => {
@@ -181,33 +217,50 @@ const businessNoticeRemediation = (markup: string): string | null => {
   });
   if (noticeResult) return noticeResult;
   const message = page.replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  if (!/<(?:a|img)\b/i.test(message)) return noticeLabelRemediation(text(message));
+  if (!/<(?:a|img|blockquote|q)\b/i.test(message)) return noticeLabelRemediation(text(message));
   return null;
+};
+const attributes = (markup: string) => markup.matchAll(/(?:^|\s)([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g);
+const formField = (attrs: string, field: string): string | null => {
+  for (const [, name, doubleQuoted, singleQuoted, unquoted] of attributes(attrs)) {
+    if (name!.toLowerCase() === field) return entity(doubleQuoted ?? singleQuoted ?? unquoted ?? '');
+  }
+  return null;
+};
+const hasLoginFormId = (markup: string): boolean => {
+  for (const [, attrs = ''] of markup.matchAll(/<form(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    if (/^(?:login|loginform)$/i.test(formField(attrs, 'id') ?? '')) return true;
+  }
+  return false;
 };
 const remediation = (html: string, businessPage = false): string | null => {
   const active = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
   if (hasActiveChallenge(active)) return 'verification-required';
   // Passive resources and a login entry are not an interstitial on a business page.
-  const s = active.replace(/<(script|style|iframe|object)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<(?:img|link|source)\b[^>]*>/gi, '');
+  const visible = active.replace(/<(script|style|iframe|object)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
   if (businessPage) {
-    const notice = businessNoticeRemediation(s);
+    const notice = businessNoticeRemediation(visible);
     if (notice) return notice;
     return denialPage(active, true) ? 'access-denied' : null;
   }
+  const s = visible.replace(/<(?:img|link|source)\b[^>]*>/gi, '');
   const t = text(s);
   if (/cf-chl-|challenge-platform|g-recaptcha|h-captcha/i.test(s)) return 'verification-required';
   const matched = textRemediation(t);
   if (matched) return matched;
-  if (/<form\b[^>]*id=["'](?:login|loginform)["']/i.test(s)) return 'session-required';
+  if (hasLoginFormId(s)) return 'session-required';
   if (DENIAL_TEXT.test(t) && denialPage(active, false)) return 'access-denied';
   return null;
 };
-const ensure = (html: string, continuation = false, businessPage = false): void => {
-  const c = readingRemediation(html, businessPage); if (c === 'expired-cursor' || c === 'session-expired' && continuation) expired();
+const rejectRemediation = (c: string | null, continuation = false): void => {
+  if (c === 'expired-cursor' || c === 'session-expired' && continuation) expired();
   if (c === 'session-expired') fail('SESSION_REQUIRED');
   if (c === 'rate-limited') fail('TSUYOMI_SEARCH_RATE_LIMITED');
   if (c === 'access-denied') fail('ACCESS_DENIED');
   if (c) fail(c === 'session-required' ? 'SESSION_REQUIRED' : 'VERIFICATION_REQUIRED');
+};
+const ensure = (html: string, continuation = false, businessPage = false): void => {
+  rejectRemediation(readingRemediation(html, businessPage), continuation);
   if (!closed(html)) malformed();
 };
 const pageResult = (r: SearchRequest, items: Summary[], nextCursor: string | null) => {
@@ -233,7 +286,7 @@ const surrounding = (html: string, index: number, identities: string[]): string 
 type DomainError = { kind: 'error'; code: 'invalid-input' | 'cursor-expired' | 'rate-limited' };
 const domain = <T,>(operation: () => T): T | DomainError => {
   try { return operation(); } catch (error) {
-    if (!(error instanceof Error)) throw error;
+    if (!(error instanceof SourceFailure)) throw error;
     const codes: Record<string, DomainError['code']> = { TSUYOMI_SEARCH_INVALID_INPUT: 'invalid-input', TSUYOMI_SEARCH_CURSOR_EXPIRED: 'cursor-expired', TSUYOMI_SEARCH_RATE_LIMITED: 'rate-limited' };
     const code = codes[error.message]; if (!code) throw error; return { kind: 'error', code };
   }
@@ -319,12 +372,18 @@ const nonImportedChapterUrl = (value: string): boolean => {
   const match = /^(?:https?:)?\/\/([a-z0-9.-]+)(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.exec(href);
   return match !== null && !/^(?:www\.)?esjzone\.(?:cc|one|me)$/i.test(match[1]!) && externalChapterUrl(href) === null;
 };
+const hasLoginPanel = (html: string): boolean => {
+  if (!/login/i.test(html)) return false;
+  for (const [, attrs] of html.matchAll(/<(?:div|form)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    if (/login/i.test(attrs!) && /^(?:login|login-?modal)$/i.test(formField(attrs!, 'id') ?? '')) return true;
+  }
+  return false;
+};
 const readingRemediation = (html: string, businessPage = false): string | null =>
-  remediation(html, businessPage) ?? (loginRedirectFragment(html) || !businessPage && (loginForm(html) ||
-    /<(?:div|form)\b[^>]*\bid=["'](?:login|loginModal|login-modal)["']/i.test(html)) ? 'session-required' : null);
+  remediation(html, businessPage) ?? (loginRedirectFragment(html) || !businessPage && (loginForm(html) || hasLoginPanel(html)) ? 'session-required' : null);
 
 const readClassification = (error: unknown): string => {
-  if (!(error instanceof Error)) return 'malformed';
+  if (!(error instanceof SourceFailure)) throw error;
   switch (error.message) {
     case 'CONTENT_UNSUPPORTED': return 'unsupported';
     case 'ACCESS_DENIED': return 'access-denied';
@@ -344,7 +403,10 @@ const chapterRoute = (remoteBookId: string, chapterId: string, chapterUrl: strin
     return { url: chapterUrl, external: false };
   }
   if (chapterId.startsWith('wenku8:') && chapterId.length <= 256) {
-    let decoded = ''; try { decoded = decodeURIComponent(chapterId.slice(7)); } catch { fail('INVALID_CHAPTER_ID'); }
+    let decoded = ''; try { decoded = decodeURIComponent(chapterId.slice(7)); } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      fail('INVALID_CHAPTER_ID');
+    }
     const url = externalChapterUrl(decoded);
     if (url && chapterId === `wenku8:${encodeURIComponent(url)}`) return { url, external: true };
   }
@@ -358,31 +420,32 @@ const matchesPageUrl = (value: string, expectedUrl: string, base = expectedUrl):
   nativeChapterUrl(value, base) === expectedUrl || externalChapterUrl(value) === expectedUrl;
 // Transport classification binds absent page self-identification; explicit self-links may never contradict it.
 const requirePageIdentity = (html: string, expectedUrl: string): void => {
-  for (const m of readingMarkup(html).matchAll(/<(?:link|meta)\b([^>]*)>/gi)) {
+  for (const m of html.matchAll(/<(?:link|meta)\b([^>]*)>/gi)) {
     const a = m[1] ?? '';
     const value = (attr(a, 'rel') ?? '').toLowerCase().split(/\s+/).includes('canonical') ? attr(a, 'href') : attr(a, 'property') === 'og:url' ? attr(a, 'content') : null;
     if (value !== null && !matchesPageUrl(value, expectedUrl)) fail('CHAPTER_IDENTITY_MISMATCH');
   }
 };
-const imageSource = (attributes: string): string | undefined => ['data-src', 'data-lazy-src', 'data-original', 'data-url', 'src'].map((name) => attr(attributes, name)).find((value) => value?.trim()) ?? undefined;
-const admittedMedia = (raw: string, base: string): string | null => {
-  const value = entity(raw).trim();
-  const url = /^https:\/\//i.test(value) ? value : value.startsWith('//') ? `https:${value}` : safeUrl(value, base);
-  return url !== null && url.length <= 4096 && /^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?\/[^#]*$/i.test(url) && !/[\\\s\u0000-\u001f\u007f#]/.test(url) ? url.replace(/^https:\/\//i, 'https://') : null;
+const imageSource = (attributes: string): string | undefined => {
+  for (const name of ['data-src', 'data-lazy-src', 'data-original', 'data-url', 'src']) {
+    const value = attr(attributes, name)?.trim();
+    if (value) return value;
+  }
+  return undefined;
 };
-// An invalid individual media reference cannot suppress otherwise usable chapter content.
+// Cover and chapter attributes are already entity-decoded. Keep the path and query intact.
 const imageUrl = (attributes: string, base: string): string | null => {
-  const raw = imageSource(attributes);
-  if (!raw || raw.startsWith('data:')) return null;
-  const url = admittedMedia(raw, base);
-  return url;
+  const value = imageSource(attributes);
+  if (!value || value.startsWith('data:')) return null;
+  const url = /^https:\/\//i.test(value) ? value : value.startsWith('//') ? `https:${value}` : safeUrl(value, base);
+  if (!url || url.length > 4096 || /[\\\s\u0000-\u001f\u007f-\u009f#"<>^`{|}]|%(?![\da-f]{2})|^[^?]*[\[\]]/i.test(url) ||
+      !/^https:\/\/(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)*[a-z\d](?:[a-z\d-]*[a-z\d])?\.?(?::\d{1,5})?\//i.test(url)) return null;
+  return url.replace(/^https:\/\//i, 'https://');
 };
 // Covers are user-hosted on arbitrary hosts. One that cannot be admitted is a
 // truthful no-cover state for that card; it is never fetched or rewritten.
 const coverUrl = (attributes: string, base: string): string | null => {
-  const raw = imageSource(attributes);
-  if (!raw || raw.startsWith('data:')) return null;
-  const url = admittedMedia(raw, base);
+  const url = imageUrl(attributes, base);
   return url === `${ORIGIN}/assets/img/empty.jpg` ? null : url;
 };
 const cardCoverUrl = (markup: string): string | null => {
@@ -397,32 +460,43 @@ const cardCoverUrl = (markup: string): string | null => {
   return imageAttributes === null ? null : coverUrl(imageAttributes, `${ORIGIN}/`);
 };
 type ElementSlice = { tag: string; attributes: string; inner: string };
-const children = (html: string, strict = true): ElementSlice[] => {
-  const result: ElementSlice[] = []; const openings = /<([a-z][a-z0-9]*)\b([^>]*)>/gi;
+function* children(html: string, strict = true): Generator<ElementSlice> {
+  const openings = /<([a-z][a-z0-9]*)\b([^>]*)>/gi;
+  let lastTag = '', ends: RegExp | undefined;
   for (let m = openings.exec(html); m; m = openings.exec(html)) {
     const tag = m[1]!.toLowerCase(); const start = openings.lastIndex;
-    if (/^(?:br|hr|img|input|meta|link|source|wbr)$/.test(tag) || /\/\s*$/.test(m[2]!)) { result.push({ tag, attributes: m[2]!, inner: '' }); continue; }
-    const ends = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'gi'); ends.lastIndex = start; let depth = 1; let end: RegExpExecArray | null = null;
+    if (/^(?:br|hr|img|input|meta|link|source|wbr)$/.test(tag) || /\/\s*$/.test(m[2]!)) { yield { tag, attributes: m[2]!, inner: '' }; continue; }
+    if (!ends || lastTag !== tag) { lastTag = tag; ends = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'gi'); }
+    ends.lastIndex = start; let depth = 1; let end: RegExpExecArray | null = null;
     for (let t = ends.exec(html); t; t = ends.exec(html)) {
       if (t[0].startsWith('</')) depth--; else if (!/\/\s*>$/.test(t[0])) depth++;
       if (!depth) { end = t; break; }
     }
     if (!end) { if (strict) malformed(); break; }
-    result.push({ tag, attributes: m[2]!, inner: html.slice(start, end!.index) }); openings.lastIndex = ends.lastIndex;
+    yield { tag, attributes: m[2]!, inner: html.slice(start, end!.index) }; openings.lastIndex = ends.lastIndex;
   }
-  return result;
-};
-type ChapterList = { attributes: string; inner: string };
-const chapterListRoot = (markup: string, requireId = false): ChapterList | null => {
-  const openings = [...markup.matchAll(/<([a-z][a-z0-9]*)\b([^>]*)>/gi)];
-  const ids = openings.filter((m) => attr(m[2] ?? '', 'id')?.trim() === 'chapterList');
-  const roots = ids.length ? ids : requireId ? [] : openings.filter((m) => (attr(m[2] ?? '', 'class') ?? '').split(/\s+/).includes('chapterList'));
-  if (roots.length !== 1) return null;
-  const root = roots[0]!; const start = root.index! + root[0].length;
+}
+type ChapterList = { attributes: string; inner: string; byId: boolean };
+const chapterListRoot = (markup: string): ChapterList | null => {
+  let root: RegExpMatchArray | undefined;
+  let byId = false, ambiguousClass = false;
+  for (const opening of markup.matchAll(/<([a-z][a-z0-9]*)\b([^>]*)>/gi)) {
+    const attributes = opening[2]!;
+    if (!attributes.includes('chapterList') && !attributes.includes('&')) continue;
+    if (attr(attributes, 'id')?.trim() === 'chapterList') {
+      if (byId) return null;
+      root = opening; byId = true;
+    } else if (!byId && (attr(attributes, 'class') ?? '').split(/\s+/).includes('chapterList')) {
+      if (root) ambiguousClass = true;
+      root = opening;
+    }
+  }
+  if (!root || (!byId && ambiguousClass) || /\/\s*$/.test(root[2]!)) return null;
+  const start = root.index! + root[0].length;
   const ends = new RegExp(`<\\/?${root[1]}\\b[^>]*>`, 'gi'); ends.lastIndex = start; let depth = 1;
   for (let end = ends.exec(markup); end; end = ends.exec(markup)) {
     if (end[0].startsWith('</')) depth--; else if (!/\/\s*>$/.test(end[0])) depth++;
-    if (!depth) return { attributes: root[2] ?? '', inner: markup.slice(start, end.index) };
+    if (!depth) return { attributes: root[2] ?? '', inner: markup.slice(start, end.index), byId };
   }
   return null;
 };
@@ -439,6 +513,7 @@ const directoryContinues = (markup: string, root: ChapterList, remoteBookId: str
   };
   for (const m of markup.matchAll(/<(a|link)\b([^>]*)>/gi)) {
     const attributes = m[2]!;
+    if (!/[?&]|\srel\s*=/i.test(attributes)) continue;
     if ((attr(attributes, 'rel') ?? '').toLowerCase().split(/\s+/).includes('next') ||
         (m[1]!.toLowerCase() === 'a' && continuationUrl(attr(attributes, 'href') ?? ''))) return true;
   }
@@ -472,11 +547,12 @@ const directoryContinues = (markup: string, root: ChapterList, remoteBookId: str
   return false;
 };
 export const buildDirectoryRequest = (remoteBookId: string): NetworkRequest => buildDetailRequest(remoteBookId);
-const directoryMarkup = (html: string, remoteBookId: string): string => {
-  requireBook(remoteBookId); const markup = readingMarkup(html);
-  ensure(html, false, closed(html) && chapterListRoot(markup) !== null);
+const directoryMarkup = (html: string, remoteBookId: string) => {
+  requireBook(remoteBookId); html = protectAttributes(html); const markup = readingMarkup(html);
+  const root = chapterListRoot(markup);
+  ensure(html, false, closed(html) && root !== null);
   requirePageIdentity(markup, `${ORIGIN}/detail/${remoteBookId}.html`);
-  return markup;
+  return { markup, root };
 };
 const chapterNumber = (label: string): number | null => {
   const normalized = label.replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - 0xff10));
@@ -490,7 +566,6 @@ const chapterNumber = (label: string): number | null => {
 const unavailableChapterNumber = (row: ElementSlice): number | null => {
   if (row.tag !== 'p' || !/^\s/.test(row.attributes)) return null;
   // Only actual HTML attributes count, never strings that merely mention class or a link.
-  const attributes = (markup: string) => markup.matchAll(/(?:^|\s)([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g);
   const action = /^(?:(?:data-)?href|data-(?:url|src)|on\w+|hidden|inert)$/i;
   let classes: string[] | undefined;
   for (const [, name, doubleQuoted, singleQuoted, unquoted] of attributes(row.attributes)) {
@@ -506,61 +581,64 @@ const unavailableChapterNumber = (row: ElementSlice): number | null => {
 };
 const readDirectoryRows = (list: string, remoteBookId: string, continues: boolean, includeUnavailable = false) => {
   const chapters: Array<{ chapterId: string; title: string; url: string; volumeTitle: string | null }> = [];
-  const seen = new Map<string, { title: string; url: string; index: number }>(); let volumeTitle: string | null = null;
+  const seen = new Map<string, typeof chapters[number]>(); let volumeTitle: string | null = null;
+  const base = `${ORIGIN}/detail/${remoteBookId}.html`;
   let skippedUnsupportedExternal = false;
   let complete = !continues;
-  const rows = children(list);
-  const unavailable = includeUnavailable ? new Set<number>() : null;
+  // Discover numbered unavailable rows before matching links in either source order.
+  const unavailable = includeUnavailable && /<p\b[^>]*(?:\bnon\b|&)/i.test(list) ? new Set<number>() : null;
   if (unavailable) {
     const noteUnavailable = (row: ElementSlice): void => {
       const number = unavailableChapterNumber(row);
       if (number !== null) unavailable.add(number);
     };
-    for (const row of rows) {
-      // ESJ publishes these rows directly in the list or in a disclosure group.
-      if (row.tag === 'details' && /<p\b[^>]*\bnon\b/i.test(row.inner)) children(row.inner, false).forEach(noteUnavailable);
-      else noteUnavailable(row);
+    for (const row of children(list)) {
+      if (row.tag === 'details') {
+        for (const child of children(row.inner, false)) noteUnavailable(child);
+      } else noteUnavailable(row);
     }
   }
+  const addLink = (attributes: string, inner: string, closed: boolean): void => {
+    const href = attr(attributes, 'href')?.trim(); if (!href) return;
+    const url = nativeChapterUrl(href, base);
+    const external = url ? null : externalChapterUrl(href);
+    if (!closed || (!url && !external)) {
+      if (nonImportedChapterUrl(href)) { skippedUnsupportedExternal = true; complete = false; }
+      else if (url || external || looksLikeChapterPath(href)) complete = false;
+      return;
+    }
+    const chapterId = url ? url.slice(url.lastIndexOf('/') + 1, -5) : `wenku8:${encodeURIComponent(external!)}`;
+    if (chapterId.length > 256) fail('INVALID_CHAPTER_ID');
+    const dataTitle = attr(attributes, 'data-title')?.trim();
+    const label = !dataTitle || unavailable?.size ? text(inner) : '';
+    if (unavailable?.size) for (const value of [dataTitle ?? '', label]) {
+      const number = chapterNumber(value);
+      if (number !== null) unavailable.delete(number);
+    }
+    const title = dataTitle || label, transport = url ?? external!;
+    const previous = seen.get(chapterId);
+    if (previous !== undefined) {
+      if (previous.url !== transport) malformed();
+      if (!previous.title && title) previous.title = title;
+      return;
+    }
+    const chapter = { chapterId, title, url: transport, volumeTitle };
+    seen.set(chapterId, chapter);
+    chapters.push(chapter);
+  };
   const addLinks = (markup: string): void => {
     // Do not let a missing close consume the next chapter's anchor.
-    for (const m of markup.matchAll(/<a\b([^>]*)>([\s\S]*?)(<\/a>|(?=<a\b|$))/gi)) {
-      const href = attr(m[1] ?? '', 'href')?.trim(); if (!href) continue;
-      const url = nativeChapterUrl(href, `${ORIGIN}/detail/${remoteBookId}.html`);
-      const native = url ? /\/forum\/(\d{1,20})\/(\d{1,20})\.html$/.exec(url) : null;
-      const external = externalChapterUrl(href);
-      if (!m[3] || (!native && !external)) {
-        if (nonImportedChapterUrl(href)) { skippedUnsupportedExternal = true; complete = false; }
-        else if (native || external || looksLikeChapterPath(href)) complete = false;
-        continue;
-      }
-      const chapterId = native ? native[2]! : `wenku8:${encodeURIComponent(external!)}`;
-      if (chapterId.length > 256) fail('INVALID_CHAPTER_ID');
-      const dataTitle = attr(m[1] ?? '', 'data-title')?.trim();
-      const label = !dataTitle || unavailable?.size ? text(m[2] ?? '') : '';
-      if (unavailable?.size) for (const value of [dataTitle ?? '', label]) {
-        const number = chapterNumber(value);
-        if (number !== null) unavailable.delete(number);
-      }
-      const title = dataTitle || label;
-      const transport = native ? url! : external!;
-      const previous = seen.get(chapterId);
-      if (previous !== undefined) {
-        if (previous.url !== transport) malformed();
-        if (!previous.title && title) { previous.title = title; chapters[previous.index]!.title = title; }
-        continue;
-      }
-      seen.set(chapterId, { title, url: transport, index: chapters.length });
-      chapters.push({ chapterId, title: title || '未命名章节', url: transport, volumeTitle });
-    }
+    for (const m of markup.matchAll(/<a\b([^>]*)>([\s\S]*?)(<\/a>|(?=<a\b|$))/gi)) addLink(m[1]!, m[2]!, Boolean(m[3]));
   };
   // Preserve site order and grouping. Reversal belongs to the host's directory presentation, not this producer.
-  for (const node of rows) {
+  for (const node of children(list)) {
     if (node.tag === 'details') { volumeTitle = first(node.inner, [/<summary\b[^>]*>([\s\S]*?)<\/summary>/i]); addLinks(node.inner); }
     else if (!/<a\b/i.test(node.inner) && (/^h[1-6]$/.test(node.tag) || /volume/i.test(attr(node.attributes, 'class') ?? ''))) volumeTitle = text(node.inner) || null;
+    else if (node.tag === 'a' && !/<a\b/i.test(node.inner)) addLink(node.attributes, node.inner, true);
     else addLinks(node.tag === 'a' ? `<a ${node.attributes}>${node.inner}</a>` : node.inner);
   }
   if (!chapters.length && !unavailable?.size) fail(skippedUnsupportedExternal ? 'CONTENT_UNSUPPORTED' : 'EMPTY_SOURCE_RESPONSE');
+  for (const chapter of chapters) if (!chapter.title) chapter.title = '未命名章节';
   if (!unavailable?.size) return { sourceId: SOURCE_ID, remoteBookId, chapters, complete };
   const unavailableChapterRanges: Array<{ start: number; end: number }> = [];
   for (const number of [...unavailable].sort((a, b) => a - b)) {
@@ -571,22 +649,27 @@ const readDirectoryRows = (list: string, remoteBookId: string, continues: boolea
   return { sourceId: SOURCE_ID, remoteBookId, chapters, complete, unavailableChapterRanges };
 };
 export const parseDirectory = (html: string, remoteBookId: string) => {
-  const markup = directoryMarkup(html, remoteBookId);
-  const root = chapterListRoot(markup) ?? malformed();
+  const { markup, root } = directoryMarkup(html, remoteBookId);
+  if (!root) return malformed();
   return readDirectoryRows(root.inner, remoteBookId, directoryContinues(markup, root, remoteBookId), true);
 };
 // Update checks use the same host-captured native directory GET, never a card
 // timestamp, a synthetic endpoint or an ordinary-transport fallback.
 export const buildUpdateCheckV2Request = (remoteBookId: string): NetworkRequest => buildDirectoryRequest(remoteBookId);
-const requireClosedUpdateDirectory = (markup: string): ChapterList => {
+const requireClosedUpdateDirectory = (markup: string, root: ChapterList): string => {
   const incomplete = (): never => fail('INCOMPLETE_UPDATE_DIRECTORY');
   const document = children(markup);
-  if (document.length !== 1 || document[0]!.tag !== 'html' ||
-      [...markup.matchAll(/<\/?html\b/gi)].length !== 2 || [...markup.matchAll(/<\/?body\b/gi)].length !== 2) incomplete();
-  const pageBody = children(document[0]!.inner).find((node) => node.tag === 'body');
-  if (!pageBody || /\/\s*$/.test(pageBody.attributes) ||
-      body(markup, ['book-detail']) === null || detailTitle(markup) === null) incomplete();
-  const root = chapterListRoot(markup, true) ?? incomplete();
+  const page = document.next().value as ElementSlice | undefined;
+  if (!page || page.tag !== 'html' || !document.next().done || !root.byId) return incomplete();
+  let htmlTags = 0, bodyTags = 0;
+  for (const m of markup.matchAll(/<\/?(html|body)\b/gi)) {
+    if (m[1]!.toLowerCase() === 'html') htmlTags++; else bodyTags++;
+  }
+  let pageBody: ElementSlice | undefined;
+  for (const node of children(page.inner)) if (node.tag === 'body') pageBody = node;
+  const detail = body(markup, ['book-detail']);
+  if (htmlTags !== 2 || bodyTags !== 2 || !pageBody || /\/\s*$/.test(pageBody.attributes) ||
+      detail === null || detailTitle(markup) === null) return incomplete();
   const list = root.inner;
   // Ordinary reading tolerates duplicate display links. A complete update must
   // additionally prove a fully closed catalogue, with no unfinished inner group.
@@ -599,79 +682,163 @@ const requireClosedUpdateDirectory = (markup: string): ChapterList => {
     } else if (m![1]) { if (stack.pop() !== tag) incomplete(); }
     else { if (/\/\s*$/.test(m![3]!)) incomplete(); stack.push(tag); }
   }
-  if (stack.length || /</.test(list.replace(/<[^>]*>/g, ''))) incomplete();
-  return root;
+  if (stack.length || /<[^>]*$/.test(list)) incomplete();
+  return detail;
 };
 export const parseUpdateCheckV2 = (html: string, remoteBookId: string) => {
-  const markup = directoryMarkup(html, remoteBookId);
-  const root = requireClosedUpdateDirectory(markup);
+  const { markup, root } = directoryMarkup(html, remoteBookId);
+  if (!root) return fail('INCOMPLETE_UPDATE_DIRECTORY');
+  const detail = requireClosedUpdateDirectory(markup, root);
   if (directoryContinues(markup, root, remoteBookId)) fail('INCOMPLETE_UPDATE_DIRECTORY');
   const directory = readDirectoryRows(root.inner, remoteBookId, false);
   return { sourceId: directory.sourceId, remoteBookId: directory.remoteBookId, complete: directory.complete, order: 'source',
     chapters: directory.chapters.map(({ chapterId, title }) => ({ chapterId, title })),
-    lastUpdatedDate: date(field(body(markup, ['book-detail'])!, '更新日期|最近更新|更新|Update')) };
+    lastUpdatedDate: date(field(detail, '更新日期|最近更新|更新|Update')) };
 };
 export const buildChapterRequest = (url: string, remoteBookId: string, chapterId: string): NetworkRequest => {
   const route = chapterRoute(remoteBookId, chapterId, url);
   if (typeof url !== 'string' || safeUrl(url, route.url) !== route.url) fail('CHAPTER_IDENTITY_MISMATCH');
   return { url: route.url, method: 'GET', headers: { Accept: 'text/html,application/xhtml+xml' }, decode: route.external ? 'gb18030' : 'auto', cache: 'network-only', referrerUrl: route.external ? route.url.slice(0, route.url.lastIndexOf('/') + 1) + 'index.htm' : `${ORIGIN}/detail/${remoteBookId}.html` };
 };
-const chapterBody = (markup: string, external: boolean): string => {
-  const content = body(markup, external ? ['content', 'contentmain', 'chapter-content'] : ['forum-content']); if (content === null) malformed();
-  return content!.replace(/<ul\b[^>]*(?:id|class)=["'][^"']*contentdp[^"']*["'][^>]*>[\s\S]*?<\/ul>/gi, '');
-};
 const chapterTitle = (markup: string, external: boolean): string | null => {
   let title: string | null;
   if (external) title = first(markup, [/<h1\b[^>]*>([\s\S]*?)<\/h1>/i, /<h2\b[^>]*>([\s\S]*?)<\/h2>/i, /<div\b[^>]*id=["']title["'][^>]*>([\s\S]*?)<\/div>/i]);
   else {
     const column = body(markup, ['col-xl-9']);
-    const heading = column === null ? undefined : children(column).find((node) => node.tag === 'h2');
-    title = heading ? text(heading.inner) || null : null;
+    title = null;
+    let found = false;
+    if (column !== null) for (const node of children(column)) {
+      if (!found && node.tag === 'h2') { title = text(node.inner) || null; found = true; }
+    }
   }
   return title;
 };
-const chapterBlocks = (markup: string, external: boolean, url: string, title: string | null) => {
-  const cleaned = chapterBody(markup, external);
-  const blocks: Array<Record<string, string | number | null>> = []; let pending = ''; let heading: number | null = null; let quoteDepth = 0; let paragraphIndex = 0; let imageIndex = 0;
+const chapterBlocks = (content: string, url: string, title: string | null, version: 1 | 2 | 'classify') => {
+  const cleaned = content.replace(/<ul\b[^>]*(?:id|class)=["'][^"']*contentdp[^"']*["'][^>]*>[\s\S]*?<\/ul>/gi, '');
+  const blocks: Array<Record<string, string | number | MediaReference | null>> = [];
+  let pending = '', heading: number | null = null, quoteDepth = 0, paragraphIndex = 0, imageIndex = 0;
+  // Keep one bounded lookahead across layout breaks, not a copy of the chapter.
+  // Any unrecognized text makes the entire sequence prose, even after a valid notice.
+  let message: string | null = '', inlineQuoteDepth = 0;
+  // At each reachable text boundary keep the strongest action for the entire prefix.
+  // Optional suffixes of one label can also be the beginning of the next label.
+  let actions: number[] = [chapterNotices.length];
+  const consumeNotices = (final: boolean): void => {
+    if (!message) return;
+    const limit = final ? message.length : message.length - noticeLookahead + 1;
+    if (limit <= 0) return;
+    for (let at = 0; at < limit && at < actions.length; at++) {
+      const action = actions[at];
+      if (action === undefined) continue;
+      // Plain quotes are also Other_Punctuation; they are content, not separators.
+      if (action < chapterNotices.length && /^(?!\p{Quotation_Mark})[\p{Po}\p{Pd}]/u.test(message[at]!)) {
+        actions[at + 1] = Math.min(actions[at + 1] ?? action, action);
+        continue;
+      }
+      const rest = message.slice(at);
+      for (const [i, [, pattern]] of chapterNotices.entries()) {
+        let match = pattern.exec(rest);
+        while (match?.index === 0) {
+          const end = at + match[0].length;
+          actions[end] = Math.min(actions[end] ?? action, action, i);
+          match = pattern.exec(rest.slice(0, match[0].length - 1));
+        }
+      }
+    }
+    actions = actions.slice(limit);
+    message = actions.length ? message.slice(limit) : null;
+  };
   const flush = (): void => {
     const value = pending.replace(/\s+/g, ' ').trim(); pending = ''; if (!value || heading !== null && value === title) return;
-    paragraphIndex++; blocks.push({ kind: heading !== null ? 'heading' : quoteDepth ? 'quote' : 'paragraph', blockId: `p-${String(paragraphIndex).padStart(4, '0')}`, text: value, ...(heading === null ? {} : { level: heading }) });
+    if (exceedsPoints(value, version !== 1 ? 200000 : heading === null ? 65536 : 16384)) malformed();
+    if (heading === null && message !== null) {
+      if (quoteDepth) message = null;
+      for (let i = 0; message !== null && i < value.length; i += noticeLookahead) {
+        message += value.slice(i, i + noticeLookahead).replace(/\s+/gu, '');
+        consumeNotices(false);
+      }
+    }
+    paragraphIndex++;
+    if (version === 'classify') return;
+    const kind = heading !== null ? 'heading' : quoteDepth ? 'quote' : 'paragraph';
+    const id = `p-${String(paragraphIndex).padStart(4, '0')}`;
+    const block: typeof blocks[number] = version === 1 ? { kind, blockId: id, text: value } : { id, kind, text: value };
+    if (heading !== null) block.level = heading;
+    blocks.push(block);
   };
   for (const token of cleaned.matchAll(/<[^>]*>|[^<]+/g)) {
-    const raw = token[0]; if (!raw.startsWith('<')) { pending += entity(raw); continue; }
+    const raw = token[0];
+    if (!raw.startsWith('<')) {
+      const value = entity(raw);
+      if (inlineQuoteDepth && heading === null && /\S/u.test(value)) message = null;
+      pending += value;
+      continue;
+    }
     const m = /^<(\/)?([a-z][a-z0-9]*)\b([^>]*)>/i.exec(raw); if (!m) malformed();
     const tag = m![2]!.toLowerCase(); const end = Boolean(m![1]);
     if (tag === 'img' && !end) {
-      flush(); const urlValue = imageUrl(m![3] ?? '', url); if (!urlValue) continue;
-      const dimension = (name: string): number | null => { const value = attr(m![3] ?? '', name); return value && /^\d{1,6}$/.test(value) && Number(value) > 0 && Number(value) <= 100000 ? Number(value) : null; };
-      let width = dimension('width'); let height = dimension('height'); if (width !== null && height !== null && width * height > 100000000) { width = null; height = null; }
-      imageIndex++; blocks.push({ kind: 'image', blockId: `i-${String(imageIndex).padStart(4, '0')}`, url: urlValue, altText: attr(m![3] ?? '', 'alt')?.trim() || null, width, height });
+      const attrs = m![3] ?? '';
+      const urlValue = imageUrl(attrs, url); if (!urlValue) continue;
+      const dimension = (name: string): number | null => {
+        const value = attr(attrs, name)?.trim();
+        return value && /^-?\d+$/.test(value) ? Number(value) : null;
+      };
+      const width = dimension('width'), height = dimension('height');
+      if (width !== null && (width < 1 || width > 100_000) || height !== null && (height < 1 || height > 100_000) ||
+          width !== null && height !== null && width * height > 50_000_000) continue;
+      const altText = attr(attrs, 'alt')?.trim() || null;
+      if (altText && exceedsPoints(altText, 4096)) continue;
+      flush(); imageIndex++;
+      if (version === 'classify') continue;
+      const id = `i-${String(imageIndex).padStart(4, '0')}`;
+      if (version === 1) blocks.push({ kind: 'image', blockId: id, url: urlValue, altText, width, height });
+      else blocks.push({ id, kind: 'image', ...(altText && { altText }), ...(width && { width }), ...(height && { height }), resource: publicMedia(urlValue) });
     } else if (/^h[1-6]$/.test(tag)) { flush(); heading = end ? null : Number(tag.slice(1)); }
+    else if (tag === 'q') inlineQuoteDepth = Math.max(0, inlineQuoteDepth + (end ? -1 : 1));
     else if (tag === 'blockquote') { flush(); quoteDepth += end ? -1 : 1; if (quoteDepth < 0) malformed(); }
-    else if (tag === 'hr' && !end) { flush(); paragraphIndex++; blocks.push({ kind: 'divider', blockId: `p-${String(paragraphIndex).padStart(4, '0')}` }); }
+    else if (tag === 'hr' && !end) {
+      flush(); paragraphIndex++;
+      if (version === 'classify') continue;
+      const id = `p-${String(paragraphIndex).padStart(4, '0')}`;
+      blocks.push(version === 1 ? { kind: 'divider', blockId: id } : { id, kind: 'divider' });
+    }
     else if (/^(?:p|div|li|pre|section|article|tr|br)$/.test(tag)) flush();
   }
   flush(); if (quoteDepth !== 0) malformed();
   // Headings and dividers alone cannot prove substantive chapter content,
   // including when classification has no admitted directory fallback title.
-  if (!blocks.some((block) => block.kind !== 'divider' && block.kind !== 'heading')) fail('EMPTY_SOURCE_RESPONSE');
+  if (!imageIndex && message !== null) {
+    consumeNotices(true);
+    if (message !== null) {
+      const notice = chapterNotices[actions[0]!];
+      if (!notice) fail('EMPTY_SOURCE_RESPONSE');
+      rejectRemediation(notice![0]);
+    }
+  }
   return blocks;
 };
-const readChapter = (html: string, remoteBookId: string, chapterId: string, url: string, fallbackTitle = '') => {
-  const route = chapterRoute(remoteBookId, chapterId, url); if (url !== route.url) fail('CHAPTER_IDENTITY_MISMATCH');
+const readChapter = (html: string, route: ReturnType<typeof chapterRoute>, version: 1 | 2 | 'classify', fallbackTitle = '') => {
+  html = protectAttributes(html);
   const markup = readingMarkup(html);
   const content = body(markup, route.external ? ['content', 'contentmain', 'chapter-content'] : ['forum-content']);
   ensure(html, false, closed(html) && Boolean(content?.trim()));
+  if (/<form\b/i.test(html)) {
+    const active = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|iframe|object|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    if (hasLoginFormId(active) || loginForm(active)) fail('SESSION_REQUIRED');
+  }
   requirePageIdentity(markup, route.url);
-  const title = chapterTitle(markup, route.external) || fallbackTitle;
-  const blocks = chapterBlocks(markup, route.external, route.url, title);
-  const message = blocks.length === 1 ? blocks[0]?.text : null;
-  if (typeof message === 'string' && denialLabel(message)) fail('ACCESS_DENIED');
+  const title = chapterTitle(markup, route.external) || (typeof fallbackTitle === 'string' ? fallbackTitle.trim() : '');
+  const blocks = chapterBlocks(content ?? malformed(), route.url, title, version);
+  if (!title && version !== 'classify') malformed();
   return { title, blocks };
 };
+const chapterDocument = (version: 1 | 2, html: string, remoteBookId: string, chapterId: string, fallbackTitle: string, url: string) => {
+  const route = chapterRoute(remoteBookId, chapterId, url);
+  if (url !== route.url) fail('CHAPTER_IDENTITY_MISMATCH');
+  return readChapter(html, route, version, fallbackTitle);
+};
 export const parseChapter = (html: string, remoteBookId: string, chapterId: string, fallbackTitle: string, url: string) => {
-  const { title, blocks } = readChapter(html, remoteBookId, chapterId, url, typeof fallbackTitle === 'string' ? fallbackTitle.trim() : '');
-  if (!title) malformed();
+  const { title, blocks } = chapterDocument(1, html, remoteBookId, chapterId, fallbackTitle, url);
   return { sourceId: SOURCE_ID, remoteBookId, contentId: chapterId, revision: null, title, blocks };
 };
 
@@ -679,15 +846,19 @@ export const buildDetailRequest = (remoteBookId: string): NetworkRequest => {
   requireBook(remoteBookId); return get(`/detail/${remoteBookId}.html`);
 };
 export const parseDetail = (html: string, remoteBookId: string) => {
-  requireBook(remoteBookId); const markup = readingMarkup(html);
+  requireBook(remoteBookId); html = protectAttributes(html); const markup = readingMarkup(html);
   const root = body(markup, ['book-detail']); const title = detailTitle(markup);
   ensure(html, false, closed(html) && Boolean(root?.trim() && title));
   requirePageIdentity(markup, `${ORIGIN}/detail/${remoteBookId}.html`); html = markup;
   if (!root?.trim() || !title) malformed();
   const author = field(root!, '作者|Author'); const status = field(root!, '狀態|状态|Status');
-  const gallery = body(html, ['product-gallery']); const images = [...(gallery ?? '').matchAll(/<img\b([^>]*)>/gi)];
-  const image = images.find((m) => (attr(m[1] ?? '', 'class') ?? '').split(/\s+/).includes('lazyload')) ?? images[0];
-  const coverUrlValue = image ? coverUrl(image[1] ?? '', `${ORIGIN}/detail/${remoteBookId}.html`) : null;
+  const gallery = body(html, ['product-gallery']);
+  let image: string | undefined;
+  for (const [, attributes = ''] of (gallery ?? '').matchAll(/<img\b([^>]*)>/gi)) {
+    image ??= attributes;
+    if ((attr(attributes, 'class') ?? '').split(/\s+/).includes('lazyload')) { image = attributes; break; }
+  }
+  const coverUrlValue = image ? coverUrl(image, `${ORIGIN}/detail/${remoteBookId}.html`) : null;
   const intro = body(html, ['description', 'book-intro', 'card-text']);
   const tagBody = body(html, ['widget-tags']); const tags = tagBody === null ? [] : [...tagBody.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => text(m[1] ?? '').replace(/^[#＃+：:，,\s]+/, '')).filter(Boolean);
   const update = field(root!, '更新日期|最近更新|更新|Update'); const completionEvidence = [status, update].filter(Boolean).join(' ');
@@ -709,19 +880,19 @@ const parseItems = (html: string): Summary[] => {
   return items;
 };
 const searchEmptyText = (html: string): boolean => /沒有(?:搜尋|搜索|符合)|没有(?:搜索|符合)|找不到|查無|no (?:results|books)|0\s*(?:筆|笔|本)/i.test(text(body(html, ['offcanvas-wrapper']) ?? ''));
-const nextPage = (html: string, r: SearchRequest, current: number, empty: boolean): number | null => {
+const nextPage = (html: string, pageHtml: string, r: SearchRequest, current: number, empty: boolean): number | null => {
   try {
     const routeAt = (page: number): string => route(r, page);
     // V1 permits an explicitly empty search page to carry continuation.
     const staticNext = homeStaticNextPage(html, current, routeAt);
-    if (!declaredEmpty(empty ? 0 : 1, staticNext) && empty && !searchEmptyText(html)) malformed();
-    const pager = body(html, ['pagination']);
+    if (!declaredEmpty(empty ? 0 : 1, staticNext) && empty && !searchEmptyText(pageHtml)) malformed();
+    const pager = body(pageHtml, ['pagination']);
     if (pager === null) { if (staticNext !== undefined) return staticNext.next; if (empty) return null; malformed(); }
-    const next = projectionNextPage(html, current, routeAt, false, staticNext?.total);
+    const next = projectionNextPage(pageHtml, current, routeAt, false, staticNext?.total);
     if (staticNext !== undefined && next !== staticNext.next) malformed();
     return next;
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('TSUYOMI_PROJECTION:')) malformed();
+    if (error instanceof SourceFailure && error.message.startsWith('TSUYOMI_PROJECTION:')) malformed();
     throw error;
   }
 };
@@ -732,24 +903,28 @@ const parseSearchStepCoreV1 = (html: string, finalUrl: string, r: SearchRequest,
     return pageResult(r, [parseDetail(html, id).summary], null);
   }
   const c = readCursor(r); const matches = finalUrl === `${ORIGIN}${route(r, c.page)}`;
-  const markup = readingMarkup(html);
-  ensure(html, r.cursor !== null, matches && closed(html) && Boolean(body(markup, ['offcanvas-wrapper'])?.trim()));
-  if (!matches) malformed(); requirePageIdentity(html, finalUrl);
-  const items = parseItems(markup); const next = nextPage(html, r, c.page, items.length === 0);
+  const pageHtml = protectAttributes(html); const markup = readingMarkup(pageHtml);
+  ensure(pageHtml, r.cursor !== null, matches && closed(pageHtml) && Boolean(body(markup, ['offcanvas-wrapper'])?.trim()));
+  if (!matches) malformed(); requirePageIdentity(markup, finalUrl);
+  const items = parseItems(markup); const next = nextPage(html, pageHtml, r, c.page, items.length === 0);
   return pageResult(r, items, next === null ? null : cursor(r, next));
 });
 export const classifyPage = (html: string, finalUrl?: string, operation = 'generic', remoteBookId?: string, chapterId?: string): string => {
   const reading = ['detail', 'directory', 'update-check', 'chapter'].includes(operation);
   if (reading && finalUrl) {
     let bound = finalUrl === `${ORIGIN}/detail/${remoteBookId}.html`;
+    let route: ReturnType<typeof chapterRoute> | undefined;
     if (operation === 'chapter') {
       // A wrong route may still be an actual login redirect; a conflicting
       // identity on the requested route is never a successful chapter.
-      try { bound = chapterRoute(remoteBookId!, chapterId!, finalUrl).url === finalUrl; } catch { bound = false; }
+      try { route = chapterRoute(remoteBookId!, chapterId!, finalUrl); bound = route.url === finalUrl; } catch (error) {
+        if (!(error instanceof SourceFailure)) throw error;
+        bound = false;
+      }
     }
     if (bound) {
       try {
-        if (operation === 'chapter') readChapter(html, remoteBookId!, chapterId!, finalUrl);
+        if (route) readChapter(html, route, 'classify');
         else if (operation === 'detail') parseDetail(html, remoteBookId!);
         else if (operation === 'directory') parseDirectory(html, remoteBookId!);
         else parseUpdateCheckV2(html, remoteBookId!);
@@ -759,10 +934,11 @@ export const classifyPage = (html: string, finalUrl?: string, operation = 'gener
   }
   // Public candidates own their remediation checks; protected projections keep
   // strict account/login checks even when a table is present.
+  const pageHtml = protectAttributes(html);
   const publicList = operation === 'home' || operation === 'search-v1' || operation === 'search' || operation === 'generic';
-  const businessPage = publicList && closed(html) && Boolean(finalUrl?.startsWith(`${ORIGIN}/`)) &&
-    Boolean(body(readingMarkup(html), ['offcanvas-wrapper', 'book-detail'])?.trim());
-  const c = readingRemediation(html, businessPage);
+  const businessPage = publicList && closed(pageHtml) && Boolean(finalUrl?.startsWith(`${ORIGIN}/`)) &&
+    Boolean(body(readingMarkup(pageHtml), ['offcanvas-wrapper', 'book-detail'])?.trim());
+  const c = readingRemediation(pageHtml, businessPage);
   if (c) return c === 'session-expired' && reading ? 'session-required' : c;
   if (reading || !closed(html) || !finalUrl) return 'malformed';
   if (['home', 'account', 'history', 'favorites'].includes(operation)) {
@@ -798,13 +974,18 @@ export const classifyPage = (html: string, finalUrl?: string, operation = 'gener
         cursor: match[1] === '1' ? null : `favorites1:${match[1]}` });
       return 'kind' in parsed ? projectionClassification(parsed.code) :
         parsed.membershipComplete || parsed.items.length || parsed.nextCursor !== null ? 'ok' : 'malformed';
-    } catch { return 'malformed'; }
+    } catch (error) { return readClassification(error); }
   }
   try {
     const path = finalUrl.startsWith(`${ORIGIN}/`) ? finalUrl.slice(ORIGIN.length) : null; if (path === null) return 'malformed';
     const tagged = /^\/tags-([0-3])([1-8])\/([^/]+)\/([1-9]\d{0,4})\.html$/.exec(path);
     if (tagged) {
-      const request: SearchRequest = { schemaVersion: 1, sourceId: SOURCE_ID, requestId: 'classify', kind: 'keyword', value: decodeURIComponent(tagged[3]!), authorId: null,
+      let value: string;
+      try { value = decodeURIComponent(tagged[3]!); } catch (error) {
+        if (error instanceof URIError) return 'malformed';
+        throw error;
+      }
+      const request: SearchRequest = { schemaVersion: 1, sourceId: SOURCE_ID, requestId: 'classify', kind: 'keyword', value, authorId: null,
         filters: { category: tagged[1]!, sort: tagged[2]! }, cursor: null };
       const page = Number(tagged[4]); if (page > 1) request.cursor = cursor(request, page);
       return parseSearchStepV1(html, finalUrl, request, 0).kind === 'page' ? 'ok' : 'malformed';
@@ -835,7 +1016,7 @@ const projection = <T,>(r: ProjectionRequest, operation: () => T) => {
     if (utf8Bytes(JSON.stringify(result)) > 256 * 1024) projectionFail('capped');
     return result;
   } catch (error) {
-    if (!(error instanceof Error)) throw error;
+    if (!(error instanceof SourceFailure)) throw error;
     const code = error.message.startsWith('TSUYOMI_PROJECTION:') ? error.message.slice(19) :
       ['MALFORMED_SOURCE_RESPONSE', 'CHAPTER_IDENTITY_MISMATCH', 'ORIGIN_NOT_GRANTED'].includes(error.message) ? 'malformed' : null;
     if (!code) throw error;
@@ -845,8 +1026,7 @@ const projection = <T,>(r: ProjectionRequest, operation: () => T) => {
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const plainText = (value: unknown, max: number): value is string => {
   if (typeof value !== 'string' || !value.trim() || /[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(value)) return false;
-  let count = 0; for (const _point of value) { if (++count > max) return false; }
-  return true;
+  return !exceedsPoints(value, max);
 };
 const projectionInput = (r: ProjectionRequest, version: number, fields: string[]): void => {
   if (!record(r) || Object.keys(r).sort().join(',') !== ['schemaVersion', 'sourceId', 'requestId', ...fields].sort().join(',') ||
@@ -860,10 +1040,20 @@ const projectionPath = (url: string): string | null => {
   if (typeof url !== 'string' || url.length > 4096 || /[\u007f-\u009f]/u.test(url) || !url.startsWith(`${ORIGIN}/`) || safeUrl(url, `${ORIGIN}/`) !== url) return null;
   return url.slice(ORIGIN.length);
 };
-const loginForm = (markup: string): boolean => [...markup.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)].some((form) => {
-  const action = attr(form[1]!, 'action');
-  return action !== null && safeUrl(action, `${ORIGIN}/`) === `${ORIGIN}/login` && /<input\b[^>]*\bname\s*=\s*["']email["']/i.test(form[2]!) && /<input\b[^>]*\bname\s*=\s*["']password["']/i.test(form[2]!);
-});
+const loginForm = (markup: string): boolean => {
+  for (const form of markup.matchAll(/<form(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/form>/gi)) {
+    const action = formField(form[1]!, 'action');
+    if (action === null || safeUrl(action, `${ORIGIN}/`) !== `${ORIGIN}/login`) continue;
+    let email = false, password = false;
+    for (const [, attrs] of form[2]!.matchAll(/<input(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+      const name = formField(attrs!, 'name')?.toLowerCase();
+      if (name === 'email') email = true;
+      if (name === 'password') password = true;
+      if (email && password) return true;
+    }
+  }
+  return false;
+};
 // Current-site protected reads can return a fragment, not a complete login page.
 // Inspect only a closed static grammar; never execute scripts or follow their URLs.
 const loginRedirectFragment = (html: string): boolean => {
@@ -903,8 +1093,10 @@ const loginRedirectFragment = (html: string): boolean => {
   }
   return redirects === 1;
 };
-const projectionHtml = (html: string, allowAnonymous = false, businessPage = false): string => {
+const projectionHtml = (html: string, allowAnonymous = false, homeRouteMatches = false): string => {
   if (typeof html !== 'string') projectionFail('malformed');
+  html = protectAttributes(html);
+  const businessPage = homeRouteMatches && closed(html) && Boolean(body(readingMarkup(html), ['offcanvas-wrapper'])?.trim());
   const classification = remediation(html, businessPage) ?? (!businessPage && loginForm(html) ? 'session-required' : null);
   if (classification && !(allowAnonymous && classification === 'session-required' && anonymousEvidence(html) && accountEvidence(html) === null)) projectionFail(classification === 'session-required' ? 'login-required' : classification === 'expired-cursor' ? 'cursor-expired' : classification as ProjectionCode);
   if (loginRedirectFragment(html)) projectionFail('login-required');
@@ -916,7 +1108,7 @@ const projectionHtml = (html: string, allowAnonymous = false, businessPage = fal
   if (!closed(html)) projectionFail('malformed');
   return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|iframe|object|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
 };
-const projectionIdentity = (html: string, url: string): void => { requirePageIdentity(html, url); };
+const projectionIdentity = (html: string, url: string): void => { requirePageIdentity(readingMarkup(html), url); };
 const TAG_NAMES = ['異世界', '轉生', '奇幻', '冒險', '戀愛', '魔法', '日輕', '原創', 'R15', 'R18', '百合', 'TS', '戰鬥', '校園', '喜劇'];
 const TAG_LABELS = ['异世界', '转生', '奇幻', '冒险', '恋爱', '魔法', '日轻', '原创', 'R15', 'R18', '百合', 'TS', '战斗', '校园', '喜剧'];
 const HOME_FILTERS = [
@@ -949,8 +1141,7 @@ const bookSummary = (markup: string, linkAttributes: string, titleMarkup: string
   const bookId = path && path.startsWith(`${ORIGIN}/`) ? idFromPath(path.slice(ORIGIN.length)) : null;
   const title = text(titleMarkup);
   if (!bookId || !plainText(title, 512)) return null;
-  let coverUrl = cardCoverUrl(markup);
-  if (coverUrl && (coverUrl.length > 4096 || /[\u007f-\u009f]/u.test(coverUrl))) coverUrl = null;
+  const coverUrl = cardCoverUrl(markup);
   let author = field(markup, '作者|Author');
   if (author !== null && !plainText(author, 256)) author = null;
   return { sourceId: SOURCE_ID, remoteBookId: bookId!, title, author, coverUrl, canonicalUrl: `${ORIGIN}/detail/${bookId}.html` };
@@ -1017,7 +1208,7 @@ const projectionNextPage = (html: string, current: number, routeAt: (page: numbe
 // neither interpreted nor required to match an execution-proof grammar.
 const homeStaticNextPage = (html: string, current: number, routeAt: (page: number) => string, homeRequest?: HomeRequest): { next: number | null; total: number } | undefined => {
   if (html.length > 2 * 1024 * 1024) projectionFail('capped');
-  const markup = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(template|noscript|object|style|textarea|title|iframe|xmp|noembed|noframes)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  const markup = protectAttributes(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<(template|noscript|object|style|textarea|title|iframe|xmp|noembed|noframes)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
   let metadata: { next: number | null; total: number } | undefined;
   if (body(readingMarkup(markup), ['page-selection']) !== null) {
     for (const script of markup.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script\s*>/gi)) {
@@ -1068,7 +1259,7 @@ export const buildHomeRequestV2 = (r: HomeRequest) => projection(r, () => { home
 const parseHomeV2Core = (html: string, finalUrl: string, r: HomeRequest) => projection(r, () => {
   homeInput(r); const page = homePage(r); const expected = homeRoute(r, page);
   const path = projectionPath(finalUrl); if (path === null) projectionFail('malformed');
-  const markup = projectionHtml(html, false, path === expected && closed(html) && Boolean(body(readingMarkup(html), ['offcanvas-wrapper'])?.trim()));
+  const markup = projectionHtml(html, false, path === expected);
   if (path !== expected) projectionFail('malformed');
   const scope = body(markup, ['offcanvas-wrapper']); if (scope === null) projectionFail('malformed');
   const title = first(markup, [/<h1\b[^>]*>([\s\S]*?)<\/h1>/i, /<title\b[^>]*>([\s\S]*?)<\/title>/i]);
@@ -1109,10 +1300,14 @@ const anonymousEvidence = (markup: string): boolean => {
   const mobileMenu = body(markup, ['mobile-menu']);
   const offcanvas = mobileMenu === null ? null : body(mobileMenu, ['offcanvas-menu']);
   const scopes = [body(markup, ['navbar']), offcanvas === null ? null : body(offcanvas, ['menu'])];
-  return scopes.some((scope) => scope !== null && [...scope.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].some((link) => {
-    const href = attr(link[1]!, 'href');
-    return href !== null && [`${ORIGIN}/my/login`, `${ORIGIN}/login`].includes(safeUrl(href, `${ORIGIN}/`) ?? '') && /^(?:登入|登录|會員登入|会员登录|login|log in)(?:\s*\/\s*(?:註冊|注册|register))?$/i.test(text(link[2]!));
-  }));
+  for (const scope of scopes) {
+    if (scope === null) continue;
+    for (const link of scope.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const href = attr(link[1]!, 'href');
+      if (href !== null && [`${ORIGIN}/my/login`, `${ORIGIN}/login`].includes(safeUrl(href, `${ORIGIN}/`) ?? '') && /^(?:登入|登录|會員登入|会员登录|login|log in)(?:\s*\/\s*(?:註冊|注册|register))?$/i.test(text(link[2]!))) return true;
+    }
+  }
+  return false;
 };
 export const parseAccountV1 = (html: string, finalUrl: string, r: ProjectionRequest) => projection(r, () => {
   projectionInput(r, 1, []); const path = projectionPath(finalUrl) ?? projectionFail('malformed');
@@ -1222,7 +1417,8 @@ const favoriteRows = (markup: string) => {
     }
   } else {
     const parsed = cards(scope!, true);
-    const declared = [...scope!.matchAll(/\bclass\s*=\s*["'][^"']*\bcard-title\b/gi)].length;
+    let declared = 0;
+    for (const _match of scope!.matchAll(/\bclass\s*=\s*["'][^"']*\bcard-title\b/gi)) declared++;
     membershipComplete = parsed.length === declared;
     if (parsed.length === 0 && declared === 0 && !/\/detail\/\d+\.html/i.test(scope!) && emptyList(scope!)) {
       explicitEmpty = true;
@@ -1236,8 +1432,9 @@ const favoritesObservation = (html: string, markup: string, page: number, rows =
   const routeAt = (p: number): string => `/my/favorite/udate/${p}`;
   const staticNext = homeStaticNextPage(html, page, routeAt);
   const rendered = body(markup, ['pagination']) !== null;
-  if (!rendered && [...markup.matchAll(/<[a-z][a-z0-9]*\b([^>]*)>/gi)].some((tag) =>
-    attr(tag[1]!, 'id') === 'pagination' || (attr(tag[1]!, 'class') ?? '').split(/\s+/).includes('pagination'))) projectionFail('malformed');
+  if (!rendered) for (const tag of markup.matchAll(/<[a-z][a-z0-9]*\b([^>]*)>/gi)) {
+    if (attr(tag[1]!, 'id') === 'pagination' || (attr(tag[1]!, 'class') ?? '').split(/\s+/).includes('pagination')) projectionFail('malformed');
+  }
   if (staticNext?.total === 0 && (items.length || !membershipComplete)) projectionFail('malformed');
   if (!items.length && membershipComplete && !structuralEmpty && !explicitEmpty && staticNext?.total !== 0) projectionFail('malformed');
   if (!rendered && staticNext === undefined) {
@@ -1289,25 +1486,37 @@ const mediaSummaries = (value: unknown): unknown => {
 };
 const SHA256_ROUND_CONSTANTS = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
 const digest256 = (value: string): string => {
-  const bytes: number[] = [];
-  for (const character of value) {
-    const cp = character.codePointAt(0)!;
-    if (cp < 128) bytes.push(cp); else if (cp < 2048) bytes.push(192 | cp >> 6, 128 | cp & 63);
-    else if (cp < 65536) bytes.push(224 | cp >> 12, 128 | cp >> 6 & 63, 128 | cp & 63);
-    else bytes.push(240 | cp >> 18, 128 | cp >> 12 & 63, 128 | cp >> 6 & 63, 128 | cp & 63);
-  }
-  const bitLength = bytes.length * 8; bytes.push(128); while (bytes.length % 64 !== 56) bytes.push(0);
-  for (let i = 7; i >= 0; i--) bytes.push(Math.floor(bitLength / 2 ** (i * 8)) & 255);
   const hash = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]; const words = new Array<number>(64);
   const rotate = (n: number, b: number): number => n >>> b | n << 32 - b;
-  for (let offset = 0; offset < bytes.length; offset += 64) {
-    for (let i = 0; i < 16; i++) words[i] = bytes[offset + i * 4]! << 24 | bytes[offset + i * 4 + 1]! << 16 | bytes[offset + i * 4 + 2]! << 8 | bytes[offset + i * 4 + 3]!;
+  const compress = (): void => {
     for (let i = 16; i < 64; i++) { const a = words[i - 15]!, b = words[i - 2]!; words[i] = ((rotate(a, 7) ^ rotate(a, 18) ^ a >>> 3) + words[i - 16]! + (rotate(b, 17) ^ rotate(b, 19) ^ b >>> 10) + words[i - 7]!) | 0; }
     let [a,b,c,d,e,f,g,h] = hash as [number,number,number,number,number,number,number,number];
     for (let i = 0; i < 64; i++) { const t1 = (h + (rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25)) + (e & f ^ ~e & g) + SHA256_ROUND_CONSTANTS[i]! + words[i]!) | 0;
       const t2 = ((rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22)) + (a & b ^ a & c ^ b & c)) | 0; h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0; }
-    for (const [i, n] of [a,b,c,d,e,f,g,h].entries()) hash[i] = (hash[i]! + n) | 0;
+    hash[0] = (hash[0]! + a) | 0; hash[1] = (hash[1]! + b) | 0; hash[2] = (hash[2]! + c) | 0; hash[3] = (hash[3]! + d) | 0;
+    hash[4] = (hash[4]! + e) | 0; hash[5] = (hash[5]! + f) | 0; hash[6] = (hash[6]! + g) | 0; hash[7] = (hash[7]! + h) | 0;
+  };
+  // Pack UTF-8 directly into the first sixteen big-endian schedule words.
+  let length = 0, word = 0;
+  const byte = (n: number): void => {
+    word = word << 8 | n;
+    if ((++length & 3) !== 0) return;
+    words[((length - 1) >>> 2) & 15] = word;
+    if ((length & 63) === 0) compress();
+  };
+  for (let i = 0; i < value.length; i++) {
+    const cp = value.codePointAt(i)!;
+    if (cp < 128) { byte(cp); continue; }
+    if (cp < 2048) byte(192 | cp >> 6);
+    else {
+      if (cp < 65536) byte(224 | cp >> 12);
+      else { i++; byte(240 | cp >> 18); byte(128 | cp >> 12 & 63); }
+      byte(128 | cp >> 6 & 63);
+    }
+    byte(128 | cp & 63);
   }
+  const bitLength = length * 8; byte(128); while ((length & 63) !== 56) byte(0);
+  for (let i = 7; i >= 0; i--) byte(Math.floor(bitLength / 2 ** (i * 8)) & 255);
   return hash.map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
 };
 export const parseSearchStepV1 = (...args: Parameters<typeof parseSearchStepCoreV1>) => {
@@ -1335,17 +1544,11 @@ export const parseSearchStepV2 = (html: string, finalUrl: string, request: Searc
 export const parseDetailV2 = (html: string, remoteBookId: string) => {
   const result = parseDetail(html, remoteBookId); return { ...result, summary: mediaSummary(result.summary) };
 };
-export const parseChapterV2 = (...args: Parameters<typeof parseChapter>) => {
-  const document = parseChapter(...args);
-  const normalizeBlocks = (values: unknown[]): Record<string, unknown>[] => values.map((value) => {
-    const block = value as Record<string, unknown>; const { blockId, url, ...rest } = block;
-    return { id: blockId, ...Object.fromEntries(Object.entries(rest).filter(([, item]) => item !== null)),
-      ...(Array.isArray(block.blocks) ? { blocks: normalizeBlocks(block.blocks) } : {}),
-      ...(block.kind === 'image' ? { resource: publicMedia(url as string) } : {}) };
-  });
-  const blocks = normalizeBlocks(document.blocks); const digest = digest256(JSON.stringify(blocks));
-  return { version: 2, kind: 'chapter', identity: { sourceId: SOURCE_ID, remoteBookId: document.remoteBookId, contentId: document.contentId },
-    title: document.title, revision: `sha256:${digest}`, contentDigest: digest, blocks, anchors: [] };
+export const parseChapterV2 = (html: string, remoteBookId: string, chapterId: string, fallbackTitle: string, url: string) => {
+  const { title, blocks } = chapterDocument(2, html, remoteBookId, chapterId, fallbackTitle, url);
+  const digest = digest256(JSON.stringify(blocks));
+  return { version: 2, kind: 'chapter', identity: { sourceId: SOURCE_ID, remoteBookId, contentId: chapterId },
+    title, revision: `sha256:${digest}`, contentDigest: digest, blocks, anchors: [] };
 };
 
 export const parseHomeV2 = (...args: Parameters<typeof parseHomeV2Core>) => mediaSummaries(parseHomeV2Core(...args));
