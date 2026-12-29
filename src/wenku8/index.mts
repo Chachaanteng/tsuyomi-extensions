@@ -344,11 +344,15 @@ const admittedIllustration = (attributes: string, base: string): { url: string; 
 
 type PageBlock = 'session-required' | 'verification-required' | 'access-denied' | 'session-expired' | 'rate-limited';
 
-const gateNotice = (text: string): PageBlock | null => {
+const gateLabel = (text: string): string => {
   const trimmed = text.trim();
   let end = trimmed.length;
   while (end && '。.!！:：…'.includes(trimmed[end - 1]!)) end--;
-  const label = trimmed.slice(0, end).trimEnd();
+  return trimmed.slice(0, end).trimEnd();
+};
+
+const gateNotice = (text: string): PageBlock | null => {
+  const label = gateLabel(text);
   if (/^(?:just a moment|cf-chl-[\w-]+|安全验证|人机验证|请输入验证码|请(?:先|手动)?完成人机验证(?:后继续)?)$/iu.test(label)) return 'verification-required';
   if (/^(?:(?:403\s*[-:]?\s*)?(?:access denied|permission denied|forbidden)|访问被拒绝|拒绝访问|禁止访问|权限不足|(?:您)?(?:无权|没有权限)访问(?:此页面|此内容)?)$/iu.test(label)) return 'access-denied';
   if (/^(?:用户登录|会员登录|登录后继续|请(?:您)?先登录(?:后?(?:继续|再试|再搜索))?)$/u.test(label)) return 'session-required';
@@ -653,11 +657,17 @@ const consumeChapter = (body: string, remoteBookId: string, staticBase: string, 
   let noticeOffset = 0;
   const joinNotice = (before: string, part: string): string => before && part ? `${before} ${part}` : before || part;
   const chapterGate = (message: string) => gateNotice(message.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/gu, '$1'));
-  let quoteDepth = 0;
+  const quotes: string[] = [];
   let fullyQuoted = true;
+  let outsideEnding = false;
   let unquotedLogin = false;
   const appendText = (part: string) => {
-    if (fullyQuoted && !quoteDepth && /\S/u.test(part)) fullyQuoted = false;
+    if (fullyQuoted && !images && /\S/u.test(part)) {
+      if (!quotes.length) {
+        if (gateLabel(part)) fullyQuoted = false;
+        else outsideEnding = true;
+      } else if (outsideEnding) fullyQuoted = false;
+    }
     text += part;
   };
   let inParagraph = false;
@@ -732,7 +742,7 @@ const consumeChapter = (body: string, remoteBookId: string, staticBase: string, 
         // A login link can complete a gate sentence without being chapter prose.
         if (login && !images) {
           const label = decodeEntities(nested.replace(/<[^>]+>/g, '')).trim();
-          if (!quoteDepth && label) unquotedLogin = true;
+          if ((!quotes.length || outsideEnding) && label) unquotedLogin = true;
           linkedNotice = joinNotice(linkedNotice ?? notice, text.slice(noticeOffset).trim());
           linkedNotice = joinNotice(linkedNotice, label);
           noticeOffset = text.length;
@@ -741,13 +751,18 @@ const consumeChapter = (body: string, remoteBookId: string, staticBase: string, 
         continue;
       }
     }
-    if (tag === 'q' || tag === 'blockquote') quoteDepth = closing ? Math.max(0, quoteDepth - 1) : quoteDepth + 1;
+    if (fullyQuoted && !images && (tag === 'q' || tag === 'blockquote')) {
+      if (closing) fullyQuoted = !attrs.trim() && quotes.pop() === tag;
+      // A slash at the end of an unquoted value belongs to that value, e.g. cite=https://example.org/.
+      else if (!/\/\s*$/u.test(attrs) || /=\s*[^\s"'<>=]*\/\s*$/u.test(attrs)) quotes.push(tag);
+    }
     if (!tag || /^(?:br|p|div|li|h[1-6]|section)$/u.test(tag)) flush();
   }
   if (cursor < body.length) appendText(decodeEntities(body.slice(cursor)));
   flush();
   if (malformed || paragraphs + images > 50_000) return 'malformed';
   if (images) return 'ok';
+  if (quotes.length) fullyQuoted = false;
   if (linkedNotice && (unquotedLogin || !fullyQuoted)) {
     const gate = chapterGate(linkedNotice);
     if (gate) return gate;

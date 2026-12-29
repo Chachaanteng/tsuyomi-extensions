@@ -520,6 +520,28 @@ test('chapter normalizes CJK gate whitespace without rewriting prose or treating
   }
 });
 
+for (const [shape, body, verdict] of [
+  ['unclosed', '<p><q>权限 不足</p>', 'access-denied'],
+  ['mismatched', '<blockquote>权限不足</q>', 'access-denied'],
+  ['crossed', '<blockquote><q>请先登录</blockquote></q>', 'session-required'],
+  ['self-closing', '<q/>权限不足', 'access-denied'],
+  ['self-closing after a quoted attribute', '<q cite="https://example.org/"/>权限不足', 'access-denied'],
+  ['unclosed around a login link', '<blockquote>请先<a href="/login.php">登录</a>', 'session-required'],
+]) {
+  test(`chapter rejects a gate when quote markup is ${shape}`, () => {
+    const html = chapterPage(body);
+    assert.equal(classifyChapter(html), verdict);
+    assert.throws(() => readBlocks(html), /MALFORMED_SOURCE_RESPONSE/);
+  });
+}
+
+test('chapter preserves quoted warnings with trailing sentence punctuation', () => {
+  assert.deepEqual(chapterOrder(chapterPage('<p><q>权限 不足</q>。</p>')), ['权限 不足。']);
+  assert.deepEqual(chapterOrder(chapterPage('<q cite=https://example.org/>权限不足</q>')), ['权限不足']);
+  assert.deepEqual(chapterOrder(chapterPage('<blockquote><p><q>请先登录</q></p></blockquote>！')), ['请先登录', '！']);
+  assert.deepEqual(chapterOrder(chapterPage('<p><q>请先<q>登录</q></q>……</p>')), ['请先登录……']);
+});
+
 test('chapter checks the complete gate message, final target and late structural evidence', () => {
   for (const [body, verdict] of [
     ['<p>403</p><p>Access denied</p>', 'access-denied'], ['<p>Just a</p><p>moment...</p>', 'verification-required'],

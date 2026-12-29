@@ -879,6 +879,25 @@ test('Forum owner reply IDs require unambiguous same-thread links and separate s
   assert.deepEqual(plain.blocks.map((block) => block.text), ['引用', '正文']);
 });
 
+test('Forum V3 owner replies reject query-like and nested PID fragments', async () => {
+  const page = await threadFixture(2);
+  for (const [href, expected] of [
+    ['/forum.php?mod=viewthread&tid=86420&page=2&pid=9005', '9005'],
+    ['/forum.php?mod=viewthread&tid=86420&pid=9005#notes', '9005'],
+    ['/forum.php?mod=viewthread&tid=86420&pid=9005#', '9005'],
+    ['/forum.php?mod=viewthread&tid=86420&pid=9005#pid9004', undefined],
+    ['/thread-86420-2-1.html#pid9005', '9005'],
+    ['/thread-86420-2-1.html#notes?pid=9005', undefined],
+    ['/thread-86420-2-1.html#notes#pid9005', undefined],
+    ['/forum.php?mod=viewthread&tid=86420#notes&pid=9005', undefined],
+  ]) {
+    const response = alter(page, (v) => { v.postlist[2].message = `<a id="reply_content" href="${href}">引用</a>答复`; });
+    const owner = yamibo.parseForumPageV3(response, pageUrl(2), forumRequest(2)).document.blocks.find((post) => post.postId === '9006');
+    assert.deepEqual(owner.blocks.map(({ kind, text }) => [kind, text]), [['quote', '引用'], ['paragraph', '答复']]);
+    assert.equal(owner.replyToPostId, expected, href);
+  }
+});
+
 test('Forum reply markers on anchors and images retain their own targets and media', async () => {
   const page = await threadFixture(2);
   const project = (links) => yamibo.parseForumPageV3(alter(page, (v) => {
@@ -1127,6 +1146,30 @@ test('Rejected attachment-only PID remains an exact alias and exclusive delimite
   const empty = alter(raw, (v) => v.postlist.forEach(reject));
   assert.equal(yamibo.classifyPage(empty, pageUrl(), 'chapter', tid, `thread-${tid}-page-1`), 'empty-content');
   failure(yamibo.parseForumPageV3(empty, pageUrl(), forumRequest()), 'empty-content');
+});
+
+test('Forum V3 signatures resolve only explicit admitted post images without copying loose body media', async () => {
+  const response = alter(await threadFixture(2), (v) => {
+    const owner = v.postlist[2];
+    owner.message = '答复<div id="sign">[attachimg]41[/attachimg][attach]42[/attach][attachimg]43[/attachimg]</div>';
+    owner.attachments = {
+      41: imageAttachment('41', owner.pid, 'signature.png'),
+      42: imageAttachment('42', owner.pid, 'signature.png'),
+      43: imageAttachment('43', owner.pid, 'restricted.png', { readperm: '1' }),
+      44: imageAttachment('44', owner.pid, 'loose.png'),
+      45: imageAttachment('45', owner.pid, 'signature.png'),
+    };
+  });
+  const result = yamibo.parseForumPageV3(response, pageUrl(2), forumRequest(2));
+  const ordinary = yamibo.parseChapter(response, tid, `thread-${tid}-page-2`, '');
+  for (const document of [ordinary, result.document]) {
+    const owner = document.blocks.find((post) => post.postId === '9006');
+    assert.deepEqual(owner.blocks.map((block) => block.text ?? block.resource?.url ?? block.url), ['答复', `${origin}/data/attachment/forum/loose.png`]);
+  }
+  const { signature } = result.postPresentation.find((post) => post.postId === '9006');
+  assert.deepEqual(signature.map(({ kind, resource }) => [kind, resource]), [
+    ['image', { purpose: 'public', url: `${origin}/data/attachment/forum/signature.png` }],
+  ]);
 });
 
 test('Forum attachment placement deduplicates inline images and never promotes excluded signature references', async () => {

@@ -146,6 +146,25 @@ test('ordinary chapters preserve owner reply IDs and quotes but omit signature d
   }
 });
 
+test('ordinary owner replies distinguish query PIDs and exact anchors from fragment prose', async () => {
+  const page = await fixture(2);
+  for (const [href, expected] of [
+    ['/forum.php?mod=viewthread&tid=86420&page=2&pid=9005', '9005'],
+    ['/forum.php?mod=viewthread&tid=86420&pid=9005#notes', '9005'],
+    ['/thread-86420-2-1.html#pid9005', '9005'],
+    ['/thread-86420-2-1.html#notes?pid=9005', null],
+  ]) {
+    const response = mutate(page, (v) => {
+      v.postlist[2].message = `<a id="reply_content" href="${href}">引用</a>答复`;
+    });
+    for (const parse of [yamibo.parseChapter, yamibo.parseChapterV2]) {
+      const owner = parse(response, tid, contentId(2), '').blocks.find((post) => post.postId === '9006');
+      assert.deepEqual(owner.blocks.map(({ kind, text }) => [kind, text]), [['quote', '引用'], ['paragraph', '答复']]);
+      assert.equal(owner.replyToPostId, parse === yamibo.parseChapterV2 && expected === null ? undefined : expected, href);
+    }
+  }
+});
+
 test('self-marked reply images stay inline once and cannot become the cover via loose attachments', async () => {
   const response = mutate(await fixture(1), (v) => {
     const original = v.postlist[0];

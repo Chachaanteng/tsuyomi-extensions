@@ -598,8 +598,9 @@ const elementEnd = (html: string, tag: string, start: number): { innerEnd: numbe
 const quoteNames = ['quote', 'blockquote', 'reply_wrap', 'reply_content'];
 const signatureNames = ['signature', 'signatures', 'sign'];
 const postUiNames = ['pstatus', 'attach_info'];
-type PostMarkup = { tid: string; signature?: string; reply?: string | null; rejectedImage?: boolean };
-const readingBody = (html: string, pid: string, cover = false, attachments?: ReadingAttachments, markup?: PostMarkup): ReadingBlock[] => {
+type PostMarkup = { tid: string; signature?: { html: string; attachments: ReadingAttachments | undefined }; reply?: string | null; rejectedImage?: boolean };
+const readingBody = (html: string, pid: string, mode: 'body' | 'cover' | 'signature', attachments?: ReadingAttachments, markup?: PostMarkup): ReadingBlock[] => {
+  const cover = mode === 'cover';
   const blocks: ReadingBlock[] = []; let index = 0; const seenImages = new Set<string>();
   const appendImage = (image: ReadingImage): void => {
     seenImages.add(image.url); blocks.push({ blockId: `post-${pid}-body-${++index}`, kind: 'image', ...image });
@@ -659,7 +660,7 @@ const readingBody = (html: string, pid: string, cover = false, attachments?: Rea
         else {
           const inner = fragment.slice(tags.lastIndex, end.innerEnd);
           excludeReferences(inner);
-          if (markup && !quoted && isSignature) markup.signature ??= inner;
+          if (markup && !quoted && isSignature) markup.signature ??= { html: inner, attachments };
         }
         tags.lastIndex = end.end;
       } else if (['p', 'div', 'li', 'br', 'hr', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
@@ -670,14 +671,14 @@ const readingBody = (html: string, pid: string, cover = false, attachments?: Rea
     append(pending + fragment.slice(offset), quoted);
   };
   visit(html, false, 0);
-  if (attachments) for (const [aid, image] of attachments) {
+  if (mode !== 'signature' && attachments) for (const [aid, image] of attachments) {
     if (!image || referenced.has(aid)) continue;
     if (!excludedImages.has(image.url) && !seenImages.has(image.url)) appendImage(image);
   }
   return blocks;
 };
 const postBody = (post: ReturnType<typeof readThread>['posts'][number], tid: string, cover = false, markup?: PostMarkup): ReadingBlock[] =>
-  readingBody(post.message, post.pid, cover, readingAttachments(post.raw.attachments, post.pid, tid, post.attachmentOrder), markup);
+  readingBody(post.message, post.pid, cover ? 'cover' : 'body', readingAttachments(post.raw.attachments, post.pid, tid, post.attachmentOrder), markup);
 const originalPost = (data: ReturnType<typeof readThread>) => {
   const first = data.posts[0];
   return data.page === 1 && first?.authorId === data.ownerId && (first.floor === null || first.floor === 1) ? first : undefined;
@@ -1418,16 +1419,23 @@ function* discoveryLinks(html: string) {
 const explicitPostLink = (href: string, threadId: string): { pid: string; page: number | null } | null => {
   const fragmentOnly = /^#pid([1-9]\d{0,19})$/.exec(href); if (fragmentOnly) return { pid: fragmentOnly[1]!, page: null };
   const path = sameOriginPath(href); if (!path || /[\\\s\u0000-\u001f\u007f]/.test(path)) return null;
-  const queryNames = path.split('?')[1]?.split('#')[0]?.split('&').map((item) => item.split('=')[0]) ?? [];
-  if (new Set(queryNames).size !== queryNames.length || queryValue(path, 'authorid') !== null) return null;
-  const pathMatch = /^\/thread-([1-9]\d{0,19})-([1-9]\d{0,9})-1\.html(?:#|$)/.exec(path);
-  const mod = queryValue(path, 'mod'); if (!pathMatch && !/^\/forum\.php\?/.test(path)) return null;
-  if (!pathMatch && mod !== 'viewthread' && !(mod === 'redirect' && queryValue(path, 'goto') === 'findpost')) return null;
-  const tids = [pathMatch?.[1], queryValue(path, 'tid'), queryValue(path, 'ptid')].filter((value): value is string => !!value);
+  const parts = /^([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(path); if (!parts) return null;
+  const pathMatch = /^\/thread-([1-9]\d{0,19})-([1-9]\d{0,9})-1\.html$/.exec(parts[1]!);
+  if (pathMatch ? parts[2] !== undefined : parts[1] !== '/forum.php') return null;
+  const query: Record<string, string> = Object.create(null);
+  if (parts[2] !== undefined) for (const item of parts[2].split('&')) {
+    const separator = item.indexOf('='); const name = separator < 0 ? item : item.slice(0, separator);
+    if (name === 'authorid' || Object.hasOwn(query, name)) return null;
+    try { query[name] = separator < 0 ? '' : decodeURIComponent(item.slice(separator + 1).replace(/\+/g, ' ')); }
+    catch (error) { if (error instanceof URIError) return null; throw error; }
+  }
+  if (!pathMatch && query.mod !== 'viewthread' && !(query.mod === 'redirect' && query.goto === 'findpost')) return null;
+  const tids = [pathMatch?.[1], query.tid, query.ptid].filter((value): value is string => value !== undefined);
   if (!tids.length || tids.some((value) => value !== threadId)) return null;
-  const pids = [queryValue(path, 'pid'), /#pid([1-9]\d{0,19})$/.exec(path)?.[1]].filter((value): value is string => !!value);
+  const anchorPid = parts[3]?.match(/^pid([1-9]\d{0,19})$/)?.[1];
+  const pids = [query.pid, anchorPid].filter((value): value is string => value !== undefined);
   if (!pids.length || pids.some((value) => value !== pids[0] || !/^[1-9]\d{0,19}$/.test(value))) return null;
-  const pages = [pathMatch?.[2], queryValue(path, 'page')].filter((value): value is string => !!value);
+  const pages = [pathMatch?.[2], query.page].filter((value): value is string => value !== undefined);
   if (pages.some((value) => !/^[1-9]\d{0,9}$/.test(value) || Number(value) > 1000000000 || value !== pages[0])) return null;
   return { pid: pids[0]!, page: pages.length ? Number(pages[0]) : null };
 };
@@ -1573,7 +1581,7 @@ const discoverForumCatalogue = (data: ReturnType<typeof readThread>, catalogueEn
       if (firstOrdinal?.number === 2) {
         // Only prose after the final elevator anchor can establish the inline
         // chapter. Introductions and directory notices before it are not story evidence.
-        const paragraphs = readingBody(discoveryBody(html.slice(lastElevatorEnd), true), post.pid, true)
+        const paragraphs = readingBody(discoveryBody(html.slice(lastElevatorEnd), true), post.pid, 'cover')
           .flatMap((block) => block.kind === 'paragraph' ? [block.text.trim()] : [])
           .filter(Boolean);
         const headingIndex = paragraphs.findIndex((line) => {
@@ -1844,7 +1852,7 @@ const parseForumPage = (response: string, finalUrl: string, r: ForumRequestV1, p
     else projectionError('empty-content');
     if (bodyBlocks.length > 5000) projectionError('capped');
     const reply = markup.reply ?? null;
-    const signatureBlocks = markup.signature ? canonicalBlocks(readingBody(markup.signature, post.pid), true) : null;
+    const signatureBlocks = markup.signature?.html ? canonicalBlocks(readingBody(markup.signature.html, post.pid, 'signature', markup.signature.attachments), true) : null;
     const signature = signatureBlocks?.length ? signatureBlocks : null;
     if (signature !== null && signature.length > 96) projectionError('capped');
     const raw = post.raw; const avatar = raw.avatar ?? raw.avatar_middle ?? raw.avatar_small ?? raw.authoravatar;
