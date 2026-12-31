@@ -7,7 +7,7 @@
         "format": "tsuyomi-hxp",
         "manifestVersion": 1,
         "id": "org.tsuyomi.wenku8",
-        "version": "0.2.39",
+        "version": "0.2.40",
         "display": {
           "name": "Wenku8",
           "summary": "Wenku8 阅读与显式远程收藏来源",
@@ -166,7 +166,7 @@
         "format": "tsuyomi-hxp",
         "manifestVersion": 1,
         "id": "org.tsuyomi.esjzone",
-        "version": "0.1.2",
+        "version": "0.1.3",
         "display": {
           "name": "ESJZone",
           "summary": "ESJZone 聚合搜索、作品目录与章节阅读来源",
@@ -247,7 +247,7 @@
         "format": "tsuyomi-hxp",
         "manifestVersion": 1,
         "id": "org.tsuyomi.yamibo",
-        "version": "0.1.2",
+        "version": "0.1.3",
         "display": {
           "name": "Yamibo",
           "summary": "Yamibo 聚合搜索、论坛帖子与物理页阅读来源",

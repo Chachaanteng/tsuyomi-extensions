@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- Wenku8 `0.2.40` preserves short chapters, mixed paragraphs and illustrations while rejecting login, challenge and incomplete pages. ESJZone `0.1.3` reduces memory use for large directories and long chapters. Yamibo `0.1.3` reads long escaped posts without losing the original attachment order. Invalid images no longer split or discard surrounding text. The existing manifest, Host API floors and document versions are unchanged.
+- ESJZone no longer saves access or login notices as chapters, including combined notices separated by punctuation, headings or line breaks. Dialogue, quotations and illustrations remain readable.
+- Preserve ESJZone chapter links and ESJZone/Wenku8 images when quoted attributes contain `>`. Exclude article metadata from Wenku8 prose and quoted, signature and commented links from Yamibo author directories.
+- Reject Wenku8 login notices even with split words or broken quote tags, while keeping punctuated dialogue. Yamibo no longer mistakes text inside link fragments for reply IDs. Keep explicitly referenced signature images separate from the post body.
+
 ### Added
 
 - ESJZone and Yamibo `0.1.2` signed-v1 release inputs: maintained source-owned search, Home/account/favorites, metadata and reading, ESJ native update evidence, and Yamibo forum-V3 catalogue order/boundaries. Host API floors are respectively `1.4.0` and `1.6.0`, pinned to host `0ba4c96f00a584ffc1ff763a1e548a6999010eb9`; Wenku8 `0.2.39` and its release inputs are unchanged. Exact artifact digests and corresponding-source revision are recorded by the authenticated release catalog.

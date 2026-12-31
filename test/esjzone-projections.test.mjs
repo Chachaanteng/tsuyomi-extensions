@@ -379,6 +379,7 @@ test('Japanese Home omits only invalid optional metadata and retains each usable
     [html.replace('作者：受控作者', `作者：${'名'.repeat(257)}`), 'author'],
     [html.replace('作者：受控作者', '作者：受控\u0080作者'), 'author'],
     [html.replace(/<img\b[^>]*>/, '<img src="https://img.example/cover\u0080.jpg">'), 'cover'],
+    [html.replace(/<img\b[^>]*>/, '<img title="A > B" data-src="https://bad..host/a.png">'), 'cover'],
     [html.replace(/<img\b[^>]*>/, `<img src="https://img.example/${'x'.repeat(4096)}.jpg">`), 'cover'],
   ]) {
     const page = parseHomeV2(changed, url, request);
@@ -395,6 +396,18 @@ test('Home does not turn all unusable cards into a fabricated empty or exhausted
   const html = homeRouteFixture(await fixture('home'), '1', null, '1').replaceAll('/detail/', '/unknown/');
   failure(parseHomeV2(html, url, request), request, 'malformed');
   assert.equal(classifyPage(html, url, 'home'), 'malformed');
+});
+
+test('Home reads real img and lazy div covers across quoted tag and attribute lookalikes', async () => {
+  const request = home(); const url = buildHomeRequestV2(request).url;
+  const html = (await fixture('home'))
+    .replace('<img class=', `<span title='<img src="/fake.jpg"></div>'></span><img title="A > B data-src='/fake.jpg'" class=`)
+    .replace('<div class="product-card"><h5', `<div title='X > Y' class="product-card"><div title="A > B" class="main-img"><div title='A > B data-src="/fake.jpg"' class="lazyload" data-src="/real.jpg"></div></div><h5`);
+  assert.equal(classifyPage(html, url, 'home'), 'ok');
+  const page = parseHomeV2(html, url, request);
+  assert.deepEqual(page.sections[0].items.map(({ summary }) => summary.cover?.url), [
+    'https://img.kookapp.cn/assets/controlled-cover.png', `${origin}/real.jpg`,
+  ]);
 });
 
 test('Home extracts a granted lazy div cover from card/inner/main-img without changing book identity', async () => {

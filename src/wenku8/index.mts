@@ -93,7 +93,7 @@ const HOME_CATEGORY_TAGS = {
 
 type Diagnostic = { stage: string; safeCode: string };
 
-const decodeEntities = (value: string): string => value
+const decodeEntities = (value: string): string => !value.includes('&') ? value : value
   .replace(/&#(x[0-9a-f]+|\d+);/gi, (_, numeric: string) => {
     const cp = numeric[0]?.toLowerCase() === 'x' ? Number.parseInt(numeric.slice(1), 16) : Number(numeric);
     return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
@@ -140,9 +140,18 @@ const sourceUpdateDate = (html: string): string | null => {
   return null;
 };
 
+// A quoted value can contain a literal '>'; keep it intact for attribute() and out of prose.
+const TAG_ATTRIBUTES = /[^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*/.source;
+const OPENING_TAG = `<([a-z][\\w-]*)(?=[\\s/>])(${TAG_ATTRIBUTES})>`;
+const IMAGE_TAG = new RegExp(`<img(?=[\\s/>])(${TAG_ATTRIBUTES})>`, 'i');
+
 const attribute = (attributes: string, name: string): string | null => {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attributes);
-  return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? '') : null;
+  if (!attributes) return null;
+  const fields = /(?:^|\s)([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  for (let match = fields.exec(attributes); match; match = fields.exec(attributes)) {
+    if (match[1]!.toLowerCase() === name.toLowerCase()) return decodeEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return null;
 };
 
 const absoluteUrl = (value: string, base = `${ORIGIN}/`): string => {
@@ -185,7 +194,7 @@ const matchesContainerIdentity = (attributes: string, identity: string): boolean
 };
 
 const balancedElementBody = (html: string, openingEnd: number, tagName: string): string | null => {
-  const tags = new RegExp(`<\\/?${tagName}\\b[^>]*>`, 'gi');
+  const tags = new RegExp(`<\\/?${tagName}(?=[\\s/>])${TAG_ATTRIBUTES}>`, 'gi');
   tags.lastIndex = openingEnd;
   let depth = 1;
   for (let match = tags.exec(html); match; match = tags.exec(html)) {
@@ -313,41 +322,37 @@ const detailIntroduction = (html: string): string | null => {
 };
 
 const admittedIllustration = (attributes: string, base: string): { url: string; altText: string | null; width: number | null; height: number | null } | null => {
-  const src = attribute(attributes, 'src');
-  if (!src) return null;
-  const url = absoluteMediaUrl(src, base);
-  if (!/^https:\/\/(?:img\.wenku8\.com|pic\.777743\.xyz)\//i.test(url)) return null;
+  const src = attribute(attributes, 'src')?.trim();
+  if (!src || /[\\\s\u0000-\u001f\u007f]/u.test(src)) return null;
+  const url = src.startsWith('//') ? `https:${src}` : absoluteMediaUrl(src, base);
+  if (url.length > 4096 || !/^https:\/\/(?:img\.wenku8\.com|pic\.777743\.xyz)\/[^/?#]/i.test(url) ||
+      /[#"<>^`{|}\u0080-\u009f]|%(?![\da-f]{2})|^[^?]*[\[\]]/i.test(url)) return null;
   const classNames = attribute(attributes, 'class')?.split(/\s+/u).filter(Boolean) ?? [];
   if (classNames.some((name) => /^(?:logo|icon|avatar|advert|banner)$/i.test(name))) return null;
   const parseDimension = (name: string): number | null => {
     const raw = attribute(attributes, name);
     const value = raw ? Number.parseInt(raw, 10) : Number.NaN;
-    return Number.isFinite(value) && value > 0 ? value : null;
+    return Number.isNaN(value) ? null : value;
   };
-  return {
-    url,
-    altText: attribute(attributes, 'alt')?.trim() || null,
-    width: parseDimension('width'),
-    height: parseDimension('height'),
-  };
-};
-const chapterContent = (html: string): string | null =>
-  findBalancedContainer(html, ['content', 'contentmain', 'chapter-content'])
-    ?.replace(/<ul\b[^>]*(?:id|class)=["'][^"']*contentdp[^"']*["'][^>]*>[\s\S]*?<\/ul>/gi, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ') ?? null;
-
-const hasChapterIllustration = (content: string): boolean => {
-  for (const [, attrs = ''] of content.matchAll(/<img\b([^>]*)>/gi)) {
-    if (admittedIllustration(attrs, `${ORIGIN}/`) !== null) return true;
-  }
-  return false;
+  const width = parseDimension('width'), height = parseDimension('height');
+  if (width !== null && (width < 1 || width > 100_000) || height !== null && (height < 1 || height > 100_000) ||
+      width !== null && height !== null && width * height > 50_000_000) return null;
+  const altText = attribute(attributes, 'alt')?.trim() || null;
+  if (altText && exceedsPoints(altText, 4096)) return null;
+  return { url, altText, width, height };
 };
 
 type PageBlock = 'session-required' | 'verification-required' | 'access-denied' | 'session-expired' | 'rate-limited';
 
+const gateLabel = (text: string): string => {
+  const trimmed = text.trim();
+  let end = trimmed.length;
+  while (end && '。.!！:：…'.includes(trimmed[end - 1]!)) end--;
+  return trimmed.slice(0, end).trimEnd();
+};
+
 const gateNotice = (text: string): PageBlock | null => {
-  const label = text.trim().replace(/[。.!！:：…]+$/u, '');
+  const label = gateLabel(text);
   if (/^(?:just a moment|cf-chl-[\w-]+|安全验证|人机验证|请输入验证码|请(?:先|手动)?完成人机验证(?:后继续)?)$/iu.test(label)) return 'verification-required';
   if (/^(?:(?:403\s*[-:]?\s*)?(?:access denied|permission denied|forbidden)|访问被拒绝|拒绝访问|禁止访问|权限不足|(?:您)?(?:无权|没有权限)访问(?:此页面|此内容)?)$/iu.test(label)) return 'access-denied';
   if (/^(?:用户登录|会员登录|登录后继续|请(?:您)?先登录(?:后?(?:继续|再试|再搜索))?)$/u.test(label)) return 'session-required';
@@ -356,17 +361,6 @@ const gateNotice = (text: string): PageBlock | null => {
   return null;
 };
 
-const chapterContainsOnlyDenial = (chapter: string, text: string): boolean => {
-  if (gateNotice(text) === 'access-denied') return true;
-  const heading = /^\s*<(h1|div)\b([^>]*)>/i.exec(chapter);
-  if (heading === null) return false;
-  const tag = heading[1]!.toLowerCase();
-  if (tag !== 'h1' && attribute(heading[2] ?? '', 'id') !== 'title') return false;
-  const headingBody = balancedElementBody(chapter, heading[0].length, tag);
-  if (headingBody === null) return false;
-  const end = chapter.indexOf('>', heading[0].length + headingBody.length) + 1;
-  return gateNotice(stripTags(chapter.slice(end))) === 'access-denied';
-};
 const primaryPageTitle = (title: string): string => title.split(/\s+(?:-|–|\|)\s+/u, 1)[0]?.trim() ?? '';
 
 const documentTitle = (html: string): string | null => {
@@ -428,17 +422,19 @@ const isChallengeScript = (source: string): boolean =>
   /^\/cdn-cgi\/challenge-platform\/(?!(?:h\/[\w-]+\/)?scripts\/jsd\/)/i.test(
     source.trim().replace(/^(?:https?:)?\/\/[^/?#]+/i, ''),
   );
-const withoutComments = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, ' ');
-const visibleMarkup = (html: string): string => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+const withoutComments = (html: string, separator = ' '): string => html.replace(/<!--[\s\S]*?-->/g, separator);
+const visibleMarkup = (html: string, separator = ' '): string => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, separator);
 const CHROME_IDS = new Set(['top', 'left', 'header', 'footer']);
-const stripBalancedById = (html: string, ids: ReadonlySet<string>): string => {
+const withoutPageChrome = (html: string, chapter = false): string => {
   let out = '';
   let cursor = 0;
-  const openings = /<([a-z0-9]+)\b([^>]*)>/gi;
+  const openings = new RegExp(OPENING_TAG, 'gi');
   for (let match = openings.exec(html); match; match = openings.exec(html)) {
     const tag = (match[1] ?? '').toLowerCase();
-    const id = attribute(match[2] ?? '', 'id')?.trim().toLowerCase() ?? '';
-    if (!ids.has(id)) continue;
+    const attrs = match[2] ?? '';
+    if (tag !== 'header' && tag !== 'nav' && tag !== 'footer' &&
+        !(CHROME_IDS.has(attribute(attrs, 'id')?.trim().toLowerCase() ?? '') ||
+          chapter && attrs.includes('contentdp') && matchesContainerIdentity(attrs, 'contentdp'))) continue;
     const body = balancedElementBody(html, openings.lastIndex, tag);
     if (body === null) continue;
     const closeEnd = html.indexOf('>', openings.lastIndex + body.length) + 1;
@@ -449,11 +445,10 @@ const stripBalancedById = (html: string, ids: ReadonlySet<string>): string => {
   }
   return cursor === 0 ? html : out + html.slice(cursor);
 };
-const withoutPageChrome = (html: string): string =>
-  stripBalancedById(html.replace(/<(header|nav|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' '), CHROME_IDS);
+const loginAction = /^(?:(?:https?:)?\/\/www\.wenku8\.net\/|\/?)(?:login|signin)(?:\.php)?(?:[?#]|$)/i;
 
 const pageBlock = (markup: string, visible: string, primary: string, finalUrl: string | undefined,
-  operation: string, chapter: string | null = null, chapterText = ''): PageBlock | null => {
+  operation: string, noticeScope = primary, alertRegions?: Array<[number, number]>): PageBlock | null => {
   for (const [, tag, attrs = '', script = ''] of markup.matchAll(/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi)) {
     if (tag?.toLowerCase() !== 'script') continue;
     if (isChallengeScript(attribute(attrs, 'src') ?? '') || /\b_?cf_chl_opt\s*=/i.test(script)) return 'verification-required';
@@ -468,9 +463,8 @@ const pageBlock = (markup: string, visible: string, primary: string, finalUrl: s
         attribute(attrs, 'class')?.split(/\s+/u).some((value) => challengeIdentity.test(value))) return 'verification-required';
   }
 
-  const title = firstText(primary, [/<title\b[^>]*>([\s\S]*?)<\/title>/i]) ?? '';
-  const loginAction = /^(?:(?:https?:)?\/\/www\.wenku8\.net\/|\/?)(?:login|signin)(?:\.php)?(?:[?#]|$)/i;
-  const body = primary.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, ' ').replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, ' ')
+  const title = firstText(noticeScope, [/<title\b[^>]*>([\s\S]*?)<\/title>/i]) ?? '';
+  const body = noticeScope.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, ' ').replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, ' ')
     .replace(/<a\b([^>]*)>[\s\S]*?<\/a>/gi, (link, attrs: string) => loginAction.test(attribute(attrs, 'href') ?? '') ? ' ' : link);
   // Preserve the untyped probe's stale-form exception, not an exception to explicit gate notices.
   const staleGenericLogin = operation === 'generic' && /<form\b/i.test(visible) && (
@@ -482,15 +476,29 @@ const pageBlock = (markup: string, visible: string, primary: string, finalUrl: s
   const notices = [gateNotice(title) ?? gateNotice(primaryPageTitle(title)), staleFormLabel || bodyNotice === 'access-denied' ? null : bodyNotice];
   const plainText = /[^<]+(?=<\/)/y;
   let bareDenial = bodyNotice === 'access-denied';
-  for (const opening of body.matchAll(/<(h[12]|div|main|p|td|section)\b([^>]*)>/gi)) {
+  // Recheck explicit alerts crossing the excised regions in their original hierarchy.
+  // A warning quoted wholly inside chapter prose is not a page gate.
+  const noticeTags = new RegExp(`<(h[12]|div|main|p|td|section|span)(?=[\\s/>])(${TAG_ATTRIBUTES})>`, 'gi');
+  let region = 0;
+  for (const scope of alertRegions?.length ? [body, primary] : [body]) for (const opening of scope.matchAll(noticeTags)) {
     const [, tag = '', attrs = ''] = opening;
-    const notice = /^h[12]$/i.test(tag) || attribute(attrs, 'role') === 'alert' ||
+    if (scope !== body && alertRegions) {
+      while (region < alertRegions.length && alertRegions[region]![1] <= opening.index) region++;
+      if (region === alertRegions.length) break;
+      if (!attrs) continue;
+    }
+    const notice = scope === body && /^h[12]$/i.test(tag) || attribute(attrs, 'role') === 'alert' ||
       ['blocktitle', 'blockcontent', 'error'].some((id) => matchesContainerIdentity(attrs, id));
+    if (!notice && (scope !== body || /^span$/i.test(tag))) continue;
     const start = opening.index + opening[0].length;
     let block: PageBlock | null;
     if (notice || matchesContainerIdentity(attrs, 'content')) {
-      const text = balancedElementBody(body, start, tag);
-      block = text === null ? null : gateNotice(stripTags(text));
+      const text = balancedElementBody(scope, start, tag);
+      if (text === null) continue;
+      if (scope !== body && alertRegions && alertRegions[region]![0] >= start + text.length) continue;
+      block = gateNotice(decodeEntities(text.replace(
+        new RegExp(`<\\/?[a-z][\\w-]*(?=[\\s/>])${TAG_ATTRIBUTES}>`, 'gi'), ' ',
+      )).replace(/\s+/g, ' ').replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/gu, '$1'));
     } else {
       plainText.lastIndex = start;
       const text = plainText.exec(body)?.[0] ?? '';
@@ -502,9 +510,7 @@ const pageBlock = (markup: string, visible: string, primary: string, finalUrl: s
   }
   if (notices.includes('verification-required')) return 'verification-required';
   if (notices.includes('access-denied')) return 'access-denied';
-  if (chapter !== null && chapterContainsOnlyDenial(chapter, chapterText)) {
-    if (!hasChapterIllustration(chapter)) return 'access-denied';
-  } else if (bareDenial) {
+  if (bareDenial) {
     if (bodyNotice === 'access-denied') return 'access-denied';
     const withoutBookLinks = body.replace(/<a\b([^>]*)>[\s\S]*?<\/a>/gi, (link, attrs: string) =>
       bookIdentityFromUrl(attribute(attrs, 'href') ?? '') !== null ? ' ' : link);
@@ -514,7 +520,7 @@ const pageBlock = (markup: string, visible: string, primary: string, finalUrl: s
   const privateOrGeneric = operation === 'remote-library' || operation === 'generic';
   const loginName = /^(?:login|signin)(?:[-_]?form)?$/i;
   const formScope = privateOrGeneric ? visible : primary;
-  for (const form of formScope.matchAll(/<form\b([^>]*)>/gi)) {
+  for (const form of formScope.matchAll(new RegExp(`<form(?=[\\s/>])(${TAG_ATTRIBUTES})>`, 'gi'))) {
     const attrs = form[1] ?? '';
     if (!loginName.test(attribute(attrs, 'id') ?? '') && !loginName.test(attribute(attrs, 'name') ?? '') &&
         !loginAction.test(attribute(attrs, 'action') ?? '')) continue;
@@ -558,9 +564,10 @@ const looksLikeDetail = (html: string): boolean => {
 };
 
 const chapterUrlFromHref = (href: string, remoteBookId: string): string => {
-  const relativeId = /^(\d{1,16})\.htm(?:$|[?#])/i.exec(href)?.[1];
+  // Projection has book identity but no final URL. Normalize local static links in both stages.
+  const relativeId = /^(?:\.\/)*(index|\d{1,16})\.htm(?:$|[?#])/i.exec(href.trim())?.[1];
   const base = `${ORIGIN}/modules/article/reader.php`;
-  if (relativeId) return `${base}?aid=${remoteBookId}&cid=${relativeId}`;
+  if (relativeId) return `${base}?aid=${remoteBookId}${relativeId.toLowerCase() === 'index' ? '' : `&cid=${relativeId}`}`;
   return href.startsWith('?') ? `${base}${href}` : absoluteUrl(href, base);
 };
 
@@ -605,22 +612,244 @@ const looksLikeShelf = (html: string): boolean => {
   return false;
 };
 
-const looksLikeChapter = (html: string, fallbackTitle: string | undefined = undefined): boolean => {
-  const content = findBalancedContainer(html, ['content', 'contentmain', 'chapter-content']);
-  if (content === null) return false;
-  const chapterLinks = content.match(
-    /(?:\/novel\/(?:\d+\/)?\d{1,12}\/\d{1,16}\.htm|reader\.php\?[^"'< >]*aid=\d{1,12}(?:&amp;|&)cid=\d{1,16})/gi,
-  )?.length ?? 0;
-  if (chapterLinks >= 2) return false;
-  const semantic = content
-    .replace(/<ul\b[^>]*(?:id|class)=["'][^"']*contentdp[^"']*["'][^>]*>[\s\S]*?<\/ul>/gi, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
-  const prose = stripTags(semantic).replace(fallbackTitle ?? '', '').trim();
-  const image = /<img\b([^>]*)>/gi;
-  const base = `${ORIGIN}/`;
-  const hasIllustration = [...semantic.matchAll(image)].some((match) => admittedIllustration(match[1] ?? '', base) !== null);
-  return [...prose].length >= 8 || hasIllustration;
+type ChapterVerdict = 'ok' | PageBlock | 'malformed' | 'empty-content';
+type ChapterBlock = Record<string, string | number | null>;
+
+// The live #contentmain often wraps both the title and the actual #content.
+const chapterRange = (html: string) => {
+  const openings = new RegExp(OPENING_TAG, 'gi');
+  let wrapper = null;
+  for (let match = openings.exec(html); match; match = openings.exec(html)) {
+    const attrs = match[2] ?? '';
+    if (!attrs.includes('content') && !attrs.includes('&')) continue;
+    const id = attribute(attrs, 'id')?.trim();
+    const classes = attribute(attrs, 'class')?.split(/\s+/u);
+    const inner = id === 'content' || id === 'chapter-content' || classes?.includes('content') || classes?.includes('chapter-content');
+    if (!inner && id !== 'contentmain' && !classes?.includes('contentmain')) continue;
+    const body = balancedElementBody(html, openings.lastIndex, match[1]!);
+    if (body === null) return null;
+    const range = { body, start: match.index, end: html.indexOf('>', openings.lastIndex + body.length) + 1 };
+    if (inner) return range;
+    wrapper ??= range;
+  }
+  return wrapper;
+};
+
+const exceedsPoints = (text: string, limit: number): boolean => {
+  if (text.length <= limit) return false;
+  let points = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (++points > limit) return true;
+    if (text.codePointAt(i)! > 0xffff) i++;
+  }
+  return false;
+};
+
+// Only projection supplies a block sink. Admission still scans through the last link,
+// image and paragraph; a valid prefix is not evidence of a complete chapter.
+const consumeChapter = (body: string, remoteBookId: string, staticBase: string, title: string, blocks?: ChapterBlock[]): ChapterVerdict => {
+  let paragraphs = 0;
+  let images = 0;
+  let chapterLinks = 0;
+  let text = '';
+  let notice = '';
+  let linkedNotice: string | null = null;
+  let noticeOffset = 0;
+  const joinNotice = (before: string, part: string): string => before && part ? `${before} ${part}` : before || part;
+  const chapterGate = (message: string) => gateNotice(message.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/gu, '$1'));
+  const quotes: string[] = [];
+  let fullyQuoted = true;
+  let outsideEnding = false;
+  let unquotedLogin = false;
+  const appendText = (part: string) => {
+    if (fullyQuoted && !images && /\S/u.test(part)) {
+      if (!quotes.length) {
+        if (gateLabel(part)) fullyQuoted = false;
+        else outsideEnding = true;
+      } else if (outsideEnding) fullyQuoted = false;
+    }
+    text += part;
+  };
+  let inParagraph = false;
+  let malformed = false;
+  const paragraph = (value: string) => {
+    if (exceedsPoints(value, 65_536)) { malformed = true; return; }
+    if (!images) notice = joinNotice(notice, value);
+    paragraphs++;
+    blocks?.push({ kind: 'paragraph', blockId: `p-${String(paragraphs).padStart(4, '0')}`, text: value });
+  };
+  // A legacy standalone control is dialogue if another paragraph or illustration follows.
+  let pendingControl = '';
+  const flush = (followed = false) => {
+    const value = text.replace(/\s+/gu, ' ').trim();
+    if (pendingControl && (value || followed)) {
+      paragraph(pendingControl);
+      if (linkedNotice !== null) linkedNotice = joinNotice(linkedNotice, pendingControl);
+      pendingControl = '';
+    }
+    if (linkedNotice !== null) {
+      linkedNotice = joinNotice(linkedNotice, noticeOffset ? text.slice(noticeOffset).trim() : value);
+      noticeOffset = 0;
+    }
+    text = '';
+    if (value) paragraph(value);
+  };
+  const tokens = new RegExp(`<p>\\s*(上一章|下一章)\\s*</p>|<(\\/?)([a-z][\\w-]*)(?=[\\s/>])(${TAG_ATTRIBUTES})>|\\r?\\n`, 'gi');
+  let cursor = 0;
+  for (let token = tokens.exec(body); token; token = tokens.exec(body)) {
+    if (token.index > cursor) appendText(decodeEntities(body.slice(cursor, token.index)));
+    cursor = tokens.lastIndex;
+    const closing = token[2];
+    const tag = token[3]?.toLowerCase();
+    const attrs = token[4] ?? '';
+    if (token[1]) {
+      flush(true);
+      pendingControl = token[1];
+      inParagraph = false;
+      continue;
+    }
+    if (!closing && tag === 'img') {
+      const image = admittedIllustration(attrs, `${ORIGIN}/`);
+      if (!image) continue;
+      flush(true);
+      images++;
+      notice = '';
+      linkedNotice = null;
+      if (blocks) {
+        const label = `插图 ${images}`;
+        const altText = image.altText ?? (exceedsPoints(title, 4096 - label.length - 1) ? label : `${title} ${label}`);
+        blocks.push({ kind: 'image', blockId: `i-${String(images).padStart(4, '0')}`, ...image, altText });
+      }
+      continue;
+    }
+    if (!tag && inParagraph) { text += ' '; continue; }
+    if (tag === 'p') inParagraph = !closing;
+    if (!closing && tag) {
+      let skip = tag === 'h1' && !paragraphs && !images && !pendingControl && !text.trim() ||
+        attribute(attrs, 'id') === 'title' || attribute(attrs, 'class')?.split(/\s+/u).includes('chapter-heading');
+      let login = false;
+      if (tag === 'a') {
+        const href = attribute(attrs, 'href')?.trim() ?? '';
+        const target = readerIdentityFromUrl(chapterUrlFromHref(href, remoteBookId), true) ??
+          (/^[^/?#][^?#]*\.htm(?:[?#]|$)/i.test(href) ? readerIdentityFromUrl(absoluteUrl(href, staticBase), true) : null);
+        if (target?.chapterId && ++chapterLinks >= 2) return 'malformed';
+        login = loginAction.test(href);
+        skip = target !== null || login;
+      }
+      if (skip) {
+        const nested = balancedElementBody(body, cursor, tag);
+        if (nested === null) return 'malformed';
+        // A login link can complete a gate sentence without being chapter prose.
+        if (login && !images) {
+          const label = decodeEntities(nested.replace(/<[^>]+>/g, '')).trim();
+          if ((!quotes.length || outsideEnding) && label) unquotedLogin = true;
+          linkedNotice = joinNotice(linkedNotice ?? notice, text.slice(noticeOffset).trim());
+          linkedNotice = joinNotice(linkedNotice, label);
+          noticeOffset = text.length;
+        }
+        cursor = tokens.lastIndex = body.indexOf('>', cursor + nested.length) + 1;
+        continue;
+      }
+    }
+    if (fullyQuoted && !images && (tag === 'q' || tag === 'blockquote')) {
+      if (closing) fullyQuoted = !attrs.trim() && quotes.pop() === tag;
+      // A slash at the end of an unquoted value belongs to that value, e.g. cite=https://example.org/.
+      else if (!/\/\s*$/u.test(attrs) || /=\s*[^\s"'<>=]*\/\s*$/u.test(attrs)) quotes.push(tag);
+    }
+    if (!tag || /^(?:br|p|div|li|h[1-6]|section)$/u.test(tag)) flush();
+  }
+  if (cursor < body.length) appendText(decodeEntities(body.slice(cursor)));
+  flush();
+  if (malformed || paragraphs + images > 50_000) return 'malformed';
+  if (images) return 'ok';
+  if (quotes.length) fullyQuoted = false;
+  if (linkedNotice && (unquotedLogin || !fullyQuoted)) {
+    const gate = chapterGate(linkedNotice);
+    if (gate) return gate;
+  }
+  if (!paragraphs) return 'empty-content';
+  return fullyQuoted ? 'ok' : chapterGate(notice) ?? 'ok';
+};
+
+const hasHiddenAttribute = (attrs: string): boolean => {
+  if (!/\shidden\b/i.test(attrs)) return false;
+  const fields = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g;
+  for (let field = fields.exec(attrs); field; field = fields.exec(attrs)) {
+    if (field[1]!.toLowerCase() === 'hidden') return true;
+  }
+  return false;
+};
+// Hidden elements can still contain active challenge scripts. Strip them only from visible markup.
+const chapterMarkup = (html: string, mode: 'inert' | 'hidden' | 'metadata', removed?: Array<[number, number]>): string | null => {
+  if (mode === 'inert' && !/<(?:template|noscript)\b/i.test(html) ||
+      mode === 'hidden' && !/\shidden\b/i.test(html) ||
+      mode === 'metadata' && !html.includes('article-meta') && !html.includes('&#')) return html;
+  const tags = mode === 'inert'
+    ? /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<(template|noscript)\b[^>]*>/gi
+    : new RegExp(OPENING_TAG, 'gi');
+  let result = '', cursor = 0;
+  for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+    const name = mode === 'inert' ? tag[2] : tag[1];
+    if (!name) continue;
+    if (mode === 'hidden' && !hasHiddenAttribute(tag[2] ?? '')) continue;
+    if (mode === 'metadata') {
+      const attrs = tag[2] ?? '';
+      if (!attrs.includes('article-meta') && !attrs.includes('&#') || !matchesContainerIdentity(attrs, 'article-meta')) continue;
+    }
+    result += html.slice(cursor, tag.index);
+    if (/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i.test(name)) {
+      cursor = tags.lastIndex;
+    } else {
+      const inner = balancedElementBody(html, tags.lastIndex, name);
+      if (inner === null) return null;
+      cursor = tags.lastIndex = html.indexOf('>', tags.lastIndex + inner.length) + 1;
+    }
+    removed?.push([tag.index, cursor]);
+  }
+  return cursor ? result + html.slice(cursor) : html;
+};
+
+const readChapter = (html: string, remoteBookId: string, chapterId: string, finalUrl?: string,
+  projection?: { title: string; blocks: ChapterBlock[] }): ChapterVerdict => {
+  const markup = chapterMarkup(withoutComments(html, ''), 'inert');
+  if (markup === null) return 'malformed';
+  const visible = chapterMarkup(visibleMarkup(markup, ''), 'hidden');
+  if (visible === null) return 'malformed';
+  const primary = withoutPageChrome(visible, true);
+  // Metadata may contain a generic .content or be the only child of #contentmain.
+  // Exclude it from both body selection and prose, but not from active gate checks.
+  const alertRegions: Array<[number, number]> = [];
+  const reader = chapterMarkup(primary, 'metadata', alertRegions);
+  const range = reader === null ? null : chapterRange(reader);
+  const outside = reader !== null && range ? reader.slice(0, range.start) + ' ' + reader.slice(range.end) : primary;
+  if (range) {
+    // Map the chapter opening back through removed metadata. Only enclosing notices
+    // cross this point; adding the whole chapter would admit quoted warnings as gates.
+    let start = range.start, i = 0;
+    for (const [from, to] of alertRegions) {
+      if (from > start) break;
+      start += to - from; i++;
+    }
+    alertRegions.splice(i, 0, [start, start + 1]);
+  }
+  const blocked = pageBlock(markup, visible, primary, finalUrl, 'chapter', outside, range ? alertRegions : undefined);
+  if (blocked) return blocked;
+  if (reader === null || !range || /<(?:script|style)\b/i.test(primary) || /<!--/.test(primary)) return 'malformed';
+  if ((!projection || /<html\b/i.test(primary)) && !hasClosedDocument(primary)) return 'malformed';
+  if (/<body\b/i.test(primary) && !/<\/body\s*>/i.test(primary)) return 'malformed';
+  if (!projection) {
+    const identity = readerIdentityFromUrl(finalUrl, true);
+    if (!finalUrl?.startsWith(`${ORIGIN}/`) || !chapterId || identity?.remoteBookId !== remoteBookId ||
+        identity.chapterId !== chapterId) return 'malformed';
+  } else {
+    projection.title = firstText(reader, [
+      /<h1\b[^>]*>([\s\S]*?)<\/h1>/i,
+      /<div\b[^>]*\sid=["']title["'][^>]*>([\s\S]*?)<\/div>/i,
+    ]) ?? projection.title;
+  }
+  // Projection has no final URL; use the supported ungrouped static route for local links.
+  const staticBase = finalUrl?.startsWith(`${ORIGIN}/novel/`) ? finalUrl : `${ORIGIN}/novel/${remoteBookId}/${chapterId}.htm`;
+  return consumeChapter(range.body, remoteBookId, staticBase, projection?.title ?? '', projection?.blocks);
 };
 
 export const classifyPage = (
@@ -629,13 +858,12 @@ export const classifyPage = (
   operation: 'generic' | 'search' | 'home' | 'detail' | 'directory' | 'update-check' | 'chapter' | 'remote-library' = 'generic',
   remoteBookId?: string,
   chapterId?: string,
-): 'ok' | PageBlock | 'malformed' => {
+): ChapterVerdict => {
+  if (operation === 'chapter') return readChapter(html, remoteBookId ?? '', chapterId ?? '', finalUrl);
   const markup = withoutComments(html);
   const visible = visibleMarkup(markup);
   const content = withoutPageChrome(visible);
-  const chapter = operation === 'chapter' ? chapterContent(content) : null;
-  const chapterText = chapter === null ? '' : stripTags(chapter);
-  const blocked = pageBlock(markup, visible, content, finalUrl, operation, chapter, chapterText);
+  const blocked = pageBlock(markup, visible, content, finalUrl, operation);
   if (blocked !== null) return blocked;
   if (operation === 'generic') return 'ok';
   if (/<html\b/i.test(content) && !hasClosedDocument(content)) return 'malformed';
@@ -661,10 +889,8 @@ export const classifyPage = (
   if (operation === 'directory') {
     return identity?.remoteBookId === remoteBookId && identity.chapterId === null && looksLikeDirectory(content, remoteBookId) ? 'ok' : 'malformed';
   }
-  if (operation === 'update-check') {
-    return identity?.remoteBookId === remoteBookId && identity.chapterId === null && completeUpdateDirectoryMarkup(content, remoteBookId) !== null ? 'ok' : 'malformed';
-  }
-  return chapterId && identity?.remoteBookId === remoteBookId && identity.chapterId === chapterId && looksLikeChapter(content) ? 'ok' : 'malformed';
+  return operation === 'update-check' && identity?.remoteBookId === remoteBookId && identity.chapterId === null &&
+    completeUpdateDirectoryMarkup(content, remoteBookId) !== null ? 'ok' : 'malformed';
 };
 const buildSearchRequestForType = (
   searchtype: 'articlename' | 'author',
@@ -730,7 +956,7 @@ export const parseSearch = (
       ? html.slice(rowStart, rowEnd + 6)
       : html.slice(Math.max(0, match.index - 600), Math.min(html.length, anchors.lastIndex + 600));
     const author = firstText(context, [/(?:小说作者|作者)\s*[：:]\s*([^<\n]+)/i, /authorarticle\.php\?author=([^'">\s]+)/i]);
-    const image = /<img\b([^>]*)>/i.exec(context);
+    const image = IMAGE_TAG.exec(context);
     const cover = image ? attribute(image[1] ?? '', 'src') : null;
     const aid = identity.remoteBookId;
     const dir = Math.floor(parseInt(aid, 10) / 1000);
@@ -1050,7 +1276,7 @@ export const parseDetail = (html: string, remoteBookId: string) => {
   if (!title) throw new Error('MALFORMED_SOURCE_RESPONSE');
   const author = firstText(html, [/(?:小说作者|文章作者|作者)\s*[：:]\s*([^<\n]+)/i]);
   const description = detailIntroduction(html);
-  const cover = [...html.matchAll(/<img\b([^>]*)>/gi)]
+  const cover = [...html.matchAll(new RegExp(IMAGE_TAG, 'gi'))]
     .map((match) => attribute(match[1] ?? '', 'src'))
     .find((src): src is string => src !== null && new RegExp(`/(?:files/article/image/\\d+/${remoteBookId}/|image/\\d+/${remoteBookId}/${remoteBookId}s?\\.)`, 'i').test(src)) ?? null;
   const status = firstText(html, [/(?:写作进程|文章状态|小说状态|状态)\s*[：:]\s*([^<\n]+)/i]);
@@ -1158,58 +1384,11 @@ export const buildChapterRequest = (url: string, remoteBookId: string, chapterId
 };
 
 export const parseChapter = (html: string, remoteBookId: string, chapterId: string, fallbackTitle: string) => {
-  const container = findBalancedContainer(html, ['content', 'contentmain', 'chapter-content']);
-  if (container === null) throw new Error('MALFORMED_SOURCE_RESPONSE');
-  const cleaned = container
-    .replace(/<ul\b[^>]*(?:id|class)=["'][^"']*contentdp[^"']*["'][^>]*>[\s\S]*?<\/ul>/gi, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
-  const title = firstText(html, [
-    /<h1\b[^>]*>([\s\S]*?)<\/h1>/i,
-    /<div\b[^>]*id=["']title["'][^>]*>([\s\S]*?)<\/div>/i,
-  ]) ?? fallbackTitle;
-  const blocks: Array<Record<string, string | number | null>> = [];
-  let paragraphIndex = 0;
-  let imageIndex = 0;
-  const appendText = (fragment: string) => {
-    const paragraphMatches = [...fragment.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((match) => stripTags(match[1] ?? ''));
-    const paragraphs = (paragraphMatches.length
-      ? paragraphMatches
-      : fragment.replace(/<br\s*\/?\s*>/gi, '\n').split(/\n\s*\n|\r?\n/u).map(stripTags))
-      .filter((text) => text && text !== title && !/^(?:上一章|下一章|返回目录|返回书目|章节列表|加入书签|添加书签)$/u.test(text));
-    for (const text of paragraphs) {
-      paragraphIndex += 1;
-      blocks.push({ kind: 'paragraph', blockId: `p-${String(paragraphIndex).padStart(4, '0')}`, text });
-    }
-  };
-  const images = /<img\b([^>]*)>/gi;
-  let cursor = 0;
-  for (let match = images.exec(cleaned); match; match = images.exec(cleaned)) {
-    appendText(cleaned.slice(cursor, match.index));
-    const illustration = admittedIllustration(match[1] ?? '', `${ORIGIN}/modules/article/reader.php?aid=${remoteBookId}&cid=${chapterId}`);
-    if (illustration !== null) {
-      imageIndex += 1;
-      blocks.push({
-        kind: 'image',
-        blockId: `i-${String(imageIndex).padStart(4, '0')}`,
-        url: illustration.url,
-        altText: illustration.altText ?? `${title} 插图 ${imageIndex}`,
-        width: illustration.width,
-        height: illustration.height,
-      });
-    }
-    cursor = images.lastIndex;
-  }
-  appendText(cleaned.slice(cursor));
-  if (!blocks.length) throw new Error('EMPTY_SOURCE_RESPONSE');
-  return {
-    sourceId: SOURCE_ID,
-    remoteBookId,
-    contentId: chapterId,
-    revision: null,
-    title,
-    blocks,
-  };
+  const projection = { title: fallbackTitle, blocks: [] as ChapterBlock[] };
+  const verdict = readChapter(html, remoteBookId, chapterId, undefined, projection);
+  if (verdict === 'empty-content') throw new Error('EMPTY_SOURCE_RESPONSE');
+  if (verdict !== 'ok') throw new Error('MALFORMED_SOURCE_RESPONSE');
+  return { sourceId: SOURCE_ID, remoteBookId, contentId: chapterId, revision: null, ...projection };
 };
 
 export const buildRemoteLibraryRequest = (cursor: string | null): NetworkRequest => {

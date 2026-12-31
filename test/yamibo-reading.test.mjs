@@ -132,6 +132,53 @@ test('Detail merges only standalone first-owner declarations with title tags in 
   assert.deepEqual(yamibo.parseDetail(noOriginal, tid).tags, ['原创', '慢热']);
 });
 
+test('ordinary chapters preserve owner reply IDs and quotes but omit signature decorations', async () => {
+  const page = await fixture(2);
+  for (const id of ['reply_wrap', 'reply_content']) {
+    const response = mutate(page, (v) => {
+      v.postlist[0].message = `<div id="${id}"><a href="#pid9002">引用</a></div>答复<div id="sign">签名</div>`;
+    });
+    for (const parse of [yamibo.parseChapter, yamibo.parseChapterV2]) {
+      const post = parse(response, tid, contentId(2), '').blocks[0];
+      assert.equal(post.replyToPostId, '9002');
+      assert.deepEqual(post.blocks.map(({ kind, text }) => [kind, text]), [['quote', '引用'], ['paragraph', '答复']]);
+    }
+  }
+});
+
+test('ordinary owner replies distinguish query PIDs and exact anchors from fragment prose', async () => {
+  const page = await fixture(2);
+  for (const [href, expected] of [
+    ['/forum.php?mod=viewthread&tid=86420&page=2&pid=9005', '9005'],
+    ['/forum.php?mod=viewthread&tid=86420&pid=9005#notes', '9005'],
+    ['/thread-86420-2-1.html#pid9005', '9005'],
+    ['/thread-86420-2-1.html#notes?pid=9005', null],
+  ]) {
+    const response = mutate(page, (v) => {
+      v.postlist[2].message = `<a id="reply_content" href="${href}">引用</a>答复`;
+    });
+    for (const parse of [yamibo.parseChapter, yamibo.parseChapterV2]) {
+      const owner = parse(response, tid, contentId(2), '').blocks.find((post) => post.postId === '9006');
+      assert.deepEqual(owner.blocks.map(({ kind, text }) => [kind, text]), [['quote', '引用'], ['paragraph', '答复']]);
+      assert.equal(owner.replyToPostId, parse === yamibo.parseChapterV2 && expected === null ? undefined : expected, href);
+    }
+  }
+});
+
+test('self-marked reply images stay inline once and cannot become the cover via loose attachments', async () => {
+  const response = mutate(await fixture(1), (v) => {
+    const original = v.postlist[0];
+    const image = '<img id="reply_content" src="/data/attachment/forum/quoted.png" width="900" height="700">';
+    original.message = `${image}答复${image}`;
+    original.attachments = { 41: { aid: '41', pid: original.pid, tid, isimage: '1', url: `${origin}/data/attachment/forum/`, attachment: 'quoted.png' } };
+  });
+  const post = yamibo.parseChapter(response, tid, contentId(1), '').blocks[0];
+  assert.deepEqual(post.blocks.map((block) => block.url ?? block.text), [
+    `${origin}/data/attachment/forum/quoted.png`, '答复',
+  ]);
+  assert.equal(yamibo.parseDetail(response, tid).summary.coverUrl, null);
+});
+
 test('shared post bodies skip comments and quoted-attribute signatures without reviving inert attachments', async () => {
   const response = mutate(await fixture(1), (v) => {
     const original = v.postlist[0];
@@ -182,6 +229,46 @@ test('title metadata beyond the tag DTO capacity stays visible instead of disapp
   const detail = yamibo.parseDetail(response, tid);
   assert.equal(detail.summary.title, '《受控作品》[完结]');
   assert.deepEqual(detail.tags, Array.from({ length: 128 }, (_, i) => `tag-${i}`));
+});
+
+test('Body and end scans agree on complete element names and skip unrelated attribute markup', async () => {
+  const response = mutate(await fixture(1), (v) => {
+    const fake = '<a href="#pid9002">Forged</a>';
+    v.postlist[0].message = `<p title='><blockquote>${fake}</blockquote><div class="signature">Forged</div>'>Before</p>` +
+      `<div-widget class="signature">Hidden${fake}</div-widget><p>After</p>` +
+      `<x:quote class="quote"><span title='${fake}'>Quoted</span></x:quote>` +
+      `<span title='><img src="/forged.png">${fake}`;
+  });
+  assert.equal(yamibo.classifyPage(response, pageUrl(1), 'chapter', tid, contentId(1)), 'ok');
+  const detail = yamibo.parseDetail(response, tid);
+  assert.equal(detail.description, 'Before After'); assert.equal(detail.summary.coverUrl, null);
+  const request = { schemaVersion: 1, sourceId: 'org.tsuyomi.yamibo', requestId: 'markup', remoteBookId: tid, threadId: tid,
+    target: { kind: 'physicalPage', page: 1 }, resolvedPhysicalPage: null };
+  const page = yamibo.parseForumPageV3(response, pageUrl(1), request);
+  assert.deepEqual(page.candidates, []);
+  assert.deepEqual(page.postPresentation[0].signature.map((block) => block.text), ['HiddenForged']);
+  for (const doc of [page.document, yamibo.parseChapterV2(response, tid, contentId(1), '')]) {
+    const first = doc.blocks[0];
+    assert.equal(first.replyToPostId ?? null, null);
+    assert.deepEqual(first.blocks.map((b) => [b.kind, b.text]), [['paragraph', 'Before'], ['paragraph', 'After'], ['quote', 'Quoted']]);
+  }
+});
+
+test('Owner directory keeps real neighboring links and literal labels around inert or incomplete markup', async () => {
+  const response = mutate(await fixture(1), (v) => {
+    const fake = '<a href="#pid9004">Forged</a>';
+    v.postlist[0].message = '<a title="1 > 0" href="#pid9003">Before</a>' +
+      `<div title='>' class='signature'>${fake}</div><span title='>' id='quote-1'>${fake}</span>` +
+      `<script>const marker = "<!--";</script><!-- ${fake} --><span title='${fake}'></span>` +
+      '<a href="#pid9006">Unclosed<a href="#pid9004" title="a > b">2 < 3 > 1 &amp; &lt;quote&gt;</a>' +
+      '<a href="#pid9005">After</a><!-- <div class="quote"><a href="#pid9006">Hidden</a>';
+  });
+  assert.deepEqual(yamibo.parseDirectory(response, tid, 'forumCatalogue').chapters.map(({ chapterId, title }) => [chapterId, title]),
+    [['candidate-9003', 'Before'], ['candidate-9004', '2 < 3 > 1 & <quote>'], ['candidate-9005', 'After']]);
+  for (const tail of ['<!-- <a href="#pid9004">Hidden</a> -->', `<span title='<a href="#pid9004">Inside unfinished attribute</a>`]) {
+    const noLinks = mutate(response, (v) => { v.postlist[0].message = '<p>Intro</p>' + tail; });
+    assert.deepEqual(yamibo.parseDirectory(noLinks, tid, 'forumCatalogue'), yamibo.parseDirectory(noLinks, tid));
+  }
 });
 
 test('ordinary directory retains physical pages independently of opt-in author catalogue projection', async () => {
@@ -363,6 +450,65 @@ test('Reader retains reviewed Tutu inline images in original and later posts wit
   assert.equal(yamibo.parseDetail(laterCover, tid).summary.coverUrl, 'https://t.tutu.to/synthetic/later.png');
 });
 
+test('Rejected inline images never split prose, hide the next paragraph or supply a cover', async () => {
+  const base = await fixture(1);
+  const request = { schemaVersion: 1, sourceId: 'org.tsuyomi.yamibo', requestId: 'inline', remoteBookId: tid, threadId: tid,
+    target: { kind: 'physicalPage', page: 1 }, resolvedPhysicalPage: null };
+  for (const image of ['<img src="data:image/png;base64,AA">', '<img src="https://user@host/image.png">', '<img src="/x.jpg" width="32">',
+    '<img src="/x.jpg" width="8000" height="8000">', '<img src="/x.jpg" height="1000000">',
+    '<img src="https://bad..host/a.png">', '<img src="https://cdn.example/a%xy">',
+    '<img src="/x.jpg" height="100001">', `<img src="/x.jpg" alt="${'x'.repeat(4097)}">`]) {
+    const raw = mutate(base, (v) => { v.postlist[0].message = `<p>甲${image}乙</p>${image}<p>丙<img src="/next.png">丁</p>`; });
+    assert.equal(yamibo.classifyPage(raw, pageUrl(1), 'chapter', tid, contentId(1)), 'ok');
+    assert.equal(yamibo.parseDetailV2(raw, tid).summary.cover.url, `${origin}/next.png`);
+    for (const doc of [yamibo.parseChapter(raw, tid, contentId(1), ''), yamibo.parseChapterV2(raw, tid, contentId(1), ''),
+      yamibo.parseForumPageV3(raw, pageUrl(1), request).document]) {
+      assert.deepEqual(doc.blocks[0].blocks.map((b) => b.text ?? b.url ?? b.resource.url), ['甲乙', '丙', `${origin}/next.png`, '丁']);
+    }
+  }
+  const empty = mutate(base, (v) => { for (const post of v.postlist) post.message = ' <img src="data:image/png;base64,AA"> '; });
+  assert.equal(yamibo.classifyPage(empty, pageUrl(1), 'chapter', tid, contentId(1)), 'empty-content');
+  assert.equal(yamibo.parseForumPageV3(empty, pageUrl(1), request).code, 'empty-content');
+  for (const broken of [base.trimEnd().slice(0, -1), base + '<form id="loginform">请先登录</form>', base + '<a href="login">登录</a>']) {
+    assert.equal(yamibo.classifyPage(broken, pageUrl(1), 'chapter', tid, contentId(1)), 'malformed');
+    assert.equal(yamibo.parseForumPageV3(broken, pageUrl(1), request).code, 'malformed');
+  }
+});
+
+test('Yamibo omits oversized referenced and loose images but keeps the exact Reader pixel boundary', async () => {
+  const raw = mutate(await fixture(1), (v) => {
+    const post = v.postlist[0];
+    post.message = '<p>甲[attachimg]41[/attachimg]乙[attach]42[/attach]丙</p>[attachimg]43[/attachimg]';
+    post.attachments = Object.fromEntries(['41', '42', '43', '44'].map((aid) => [aid, {
+      aid, pid: post.pid, tid, isimage: '1', url: `${origin}/`, attachment: `${aid}.png`,
+      width: '10000', height: aid === '43' ? '5000' : '5001',
+    }]));
+  });
+  const request = { schemaVersion: 1, sourceId: 'org.tsuyomi.yamibo', requestId: 'pixels', remoteBookId: tid, threadId: tid,
+    target: { kind: 'physicalPage', page: 1 }, resolvedPhysicalPage: null };
+  for (const doc of [yamibo.parseChapter(raw, tid, contentId(1), ''), yamibo.parseChapterV2(raw, tid, contentId(1), ''),
+    yamibo.parseForumPageV3(raw, pageUrl(1), request).document]) {
+    assert.deepEqual(doc.blocks[0].blocks.map((b) => b.text ?? b.url ?? b.resource.url), ['甲乙丙', `${origin}/43.png`]);
+  }
+});
+
+test('Chapter and physical page limits count code points without splitting a long paragraph', async () => {
+  const base = await fixture(1);
+  const request = { schemaVersion: 1, sourceId: 'org.tsuyomi.yamibo', requestId: 'limits', remoteBookId: tid, threadId: tid,
+    target: { kind: 'physicalPage', page: 1 }, resolvedPhysicalPage: null };
+  const body = (line) => mutate(base, (v) => { v.postlist[0].message = line; });
+  for (const [parse, limit] of [[yamibo.parseChapter, 65536], [yamibo.parseChapterV2, 200000]]) {
+    const line = '𠀀'.repeat(limit);
+    assert.deepEqual(paragraphs(parse(body(line), tid, contentId(1), '').blocks[0]), [line]);
+    assert.throws(() => parse(body(line + '甲'), tid, contentId(1), ''), /capped/);
+    assert.equal(yamibo.parseDetailV2(body(line), tid).description, '𠀀'.repeat(240));
+    if (limit === 200000) {
+      assert.deepEqual(paragraphs(yamibo.parseForumPageV3(body(line), pageUrl(1), request).document.blocks[0]), [line]);
+      assert.equal(yamibo.parseForumPageV3(body(line + '甲'), pageUrl(1), request).code, 'capped');
+      assert.equal(yamibo.classifyPage(body(line + '甲'), pageUrl(1), 'chapter', tid, contentId(1)), 'malformed');
+    }
+  }
+});
 test('Reader and Forum retain anonymous HTTPS CDNs and omit malformed individual images locally', async () => {
   const response = await fixture(1);
   const request = { schemaVersion: 1, sourceId: 'org.tsuyomi.yamibo', requestId: 'image-admission', remoteBookId: tid, threadId: tid,
